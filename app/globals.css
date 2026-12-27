@@ -1,8 +1,287 @@
-funded-crypto-investment-Copy/
-├── app/
-│   ├── page.js
-│   ├── layout.js
-│   ├── globals.css
-│   └── app/  (old nested folder)
-├── package.json
-└── README.md
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --navy: #080f20;
+  --navy-light: #111d34;
+  --gold: #d8b56d;
+  --white: #f7f8fc;
+  --muted: #9aa7bc;
+  --border: rgba(255,255,255,.1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--navy);
+  color: var(--white);
+  font-family: 'DM Sans', sans-serif;
+}
+
+a { color: inherit; text-decoration: none; }
+
+.site { min-height: 100vh; overflow: hidden; }
+
+.navbar {
+  height: 86px;
+  padding: 0 8%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: rgba(8,15,32,.95);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Manrope', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.brand > span:last-child { color: var(--gold); }
+
+.brand-icon {
+  width: 35px;
+  height: 35px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  border-radius: 10px;
+}
+
+.nav-links {
+  display: flex;
+  gap: 34px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.nav-links a:hover { color: var(--gold); }
+
+.nav-button, .primary-button {
+  display: inline-block;
+  background: var(--gold);
+  color: #101827;
+  padding: 13px 22px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.hero {
+  padding: 100px 8%;
+  min-height: 610px;
+  display: grid;
+  grid-template-columns: 1.1fr .9fr;
+  gap: 70px;
+  align-items: center;
+  background:
+    radial-gradient(ellipse at 80% 40%, rgba(216,181,109,.12), transparent 38%),
+    var(--navy);
+}
+
+.eyebrow {
+  color: var(--gold);
+  font-size: 11px;
+  letter-spacing: 3px;
+  font-weight: 700;
+  margin-bottom: 22px;
+}
+
+.hero h1 {
+  font-family: 'Manrope', sans-serif;
+  font-size: clamp(40px, 5vw, 65px);
+  line-height: 1.12;
+  letter-spacing: -2px;
+  max-width: 650px;
+}
+
+.hero h1 span { color: var(--gold); }
+
+.hero-content > p {
+  color: var(--muted);
+  line-height: 1.9;
+  max-width: 520px;
+  margin-top: 25px;
+  font-size: 15px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 15px;
+  margin-top: 32px;
+  flex-wrap: wrap;
+}
+
+.secondary-button {
+  border: 1px solid var(--border);
+  padding: 13px 22px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.small-note { font-size: 11px !important; margin-top: 20px !important; }
+
+.hero-panel {
+  background: linear-gradient(145deg, #15243c, #0c172b);
+  border: 1px solid rgba(216,181,109,.3);
+  border-radius: 16px;
+  padding: 30px;
+  box-shadow: 0 25px 80px rgba(0,0,0,.3);
+}
+
+.panel-top {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+
+.demo-tag {
+  color: var(--gold);
+  border: 1px solid var(--gold);
+  padding: 5px 10px;
+  border-radius: 4px;
+}
+
+.balance-label { margin-top: 38px; color: var(--muted); font-size: 13px; }
+
+.balance {
+  font-family: 'Manrope', sans-serif;
+  font-size: 39px;
+  font-weight: 800;
+  margin-top: 10px;
+}
+
+.balance-sub { color: var(--gold); font-size: 11px; margin-top: 7px; }
+
+.panel-divider { height: 1px; background: var(--border); margin: 28px 0 15px; }
+
+.asset-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.asset-row strong { color: var(--white); }
+
+.panel-disclaimer { color: var(--muted); font-size: 10px; margin-top: 20px; }
+
+.markets { padding: 90px 8%; background: #0c1629; }
+
+.section-heading { text-align: center; margin-bottom: 42px; }
+
+.section-heading h2, .about h2, .account-section h2 {
+  font-family: 'Manrope', sans-serif;
+  font-size: clamp(27px, 4vw, 40px);
+  margin-bottom: 15px;
+}
+
+.section-heading p, .about p, .account-section p {
+  color: var(--muted);
+  line-height: 1.8;
+  font-size: 14px;
+}
+
+.asset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+}
+
+.asset-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  background: var(--navy-light);
+  padding: 22px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.coin-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  background: rgba(216,181,109,.13);
+  font-weight: 800;
+}
+
+.asset-card h3 { font-size: 13px; }
+.asset-card p { color: var(--muted); font-size: 10px; margin-top: 5px; }
+.asset-arrow { color: var(--gold); margin-left: auto; }
+
+.about, .account-section {
+  text-align: center;
+  padding: 100px 8%;
+  max-width: 950px;
+  margin: auto;
+}
+
+.about p, .account-section p { max-width: 650px; margin: auto; }
+
+.account-section {
+  max-width: none;
+  background: #101d33;
+}
+
+.coming-soon {
+  display: inline-block;
+  margin-top: 28px;
+  padding: 12px 20px;
+  color: var(--gold);
+  border: 1px solid rgba(216,181,109,.4);
+  border-radius: 5px;
+  font-size: 11px;
+  letter-spacing: 2px;
+}
+
+footer {
+  padding: 45px 8%;
+  text-align: center;
+  border-top: 1px solid var(--border);
+}
+
+footer .brand { justify-content: center; margin-bottom: 20px; }
+
+footer p { color: var(--muted); font-size: 12px; line-height: 1.8; }
+.footer-note { margin-top: 10px; font-size: 10px; }
+
+@media (max-width: 850px) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding: 75px 6%;
+    gap: 45px;
+  }
+  .asset-grid { grid-template-columns: repeat(2, 1fr); }
+  .navbar { padding: 0 5%; }
+}
+
+@media (max-width: 550px) {
+  .nav-links { display: none; }
+  .navbar { height: 72px; }
+  .brand { font-size: 12px; }
+  .nav-button { padding: 10px 13px; font-size: 12px; }
+  .hero h1 { font-size: 39px; }
+  .hero-panel { padding: 22px; }
+  .balance { font-size: 32px; }
+  .asset-grid { grid-template-columns: 1fr; }
+}
