@@ -23,7 +23,9 @@ export default function LoginPage() {
           email,
           password,
           options: {
-            data: { full_name: name }
+            data: { full_name: name },
+            emailRedirectTo:
+              "https://funded-crypto-investment.vercel.app/login"
           }
         });
 
