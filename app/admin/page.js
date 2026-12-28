@@ -7,12 +7,15 @@ import { supabase } from "../../lib/supabase";
 export default function AdminDashboard() {
   const [customers, setCustomers] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [companyWallets, setCompanyWallets] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [requestsLoading, setRequestsLoading] = useState(true);
+  const [walletsLoading, setWalletsLoading] = useState(false);
 
   const [message, setMessage] = useState("");
   const [requestError, setRequestError] = useState("");
+  const [walletError, setWalletError] = useState("");
 
   const [updating, setUpdating] = useState("");
   const [reasons, setReasons] = useState({});
@@ -40,9 +43,7 @@ export default function AdminDashboard() {
       const token = await getToken();
 
       const response = await fetch("/api/admin/customers", {
-        headers: {
-          Authorization: `Bearer ${token}`
-        },
+        headers: { Authorization: `Bearer ${token}` },
         cache: "no-store"
       });
 
@@ -68,9 +69,7 @@ export default function AdminDashboard() {
       const token = await getToken();
 
       const response = await fetch("/api/admin/transaction-requests", {
-        headers: {
-          Authorization: `Bearer ${token}`
-        },
+        headers: { Authorization: `Bearer ${token}` },
         cache: "no-store"
       });
 
@@ -87,6 +86,34 @@ export default function AdminDashboard() {
       setRequestError(error.message);
     } finally {
       setRequestsLoading(false);
+    }
+  }
+
+  async function loadCompanyWallets() {
+    setWalletsLoading(true);
+    setWalletError("");
+
+    try {
+      const token = await getToken();
+
+      const response = await fetch("/api/admin/company-wallets", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store"
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Unable to load company wallets."
+        );
+      }
+
+      setCompanyWallets(result.wallets || []);
+    } catch (error) {
+      setWalletError(error.message);
+    } finally {
+      setWalletsLoading(false);
     }
   }
 
@@ -304,6 +331,73 @@ export default function AdminDashboard() {
           <p style={messageStyle}>{message}</p>
         )}
 
+        {/* COMPANY WALLET SETTINGS */}
+
+        <section style={transactionSectionStyle}>
+          <h2 style={{ color: "#e8bd65" }}>
+            Company Wallet Settings
+          </h2>
+
+          <p style={mutedStyle}>
+            Configured company receiving destinations.
+          </p>
+
+          <p style={{ color: "#e8bd65", fontWeight: "bold" }}>
+            REAL-MONEY TRANSFERS DISABLED
+          </p>
+
+          <button
+            onClick={loadCompanyWallets}
+            disabled={walletsLoading}
+            style={buttonStyle}
+          >
+            {walletsLoading
+              ? "Loading Wallets..."
+              : "Load Company Wallets"}
+          </button>
+
+          {walletError && (
+            <p style={errorMessageStyle}>{walletError}</p>
+          )}
+
+          {!walletsLoading && companyWallets.length > 0 && (
+            <div style={walletGridStyle}>
+              {companyWallets.map((wallet) => (
+                <article key={wallet.id} style={requestCardStyle}>
+                  <h3 style={{ color: "#e8bd65" }}>
+                    {wallet.asset} — {wallet.network}
+                  </h3>
+
+                  <p style={mutedStyle}>
+                    Company receiving address
+                  </p>
+
+                  <p style={walletAddressStyle}>
+                    {wallet.wallet_address}
+                  </p>
+
+                  <p>
+                    <strong>Status:</strong>{" "}
+                    <span style={{ color: "#e8bd65" }}>
+                      {wallet.status}
+                    </span>
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {!walletsLoading &&
+            !walletError &&
+            companyWallets.length === 0 && (
+              <p style={mutedStyle}>
+                Click Load Company Wallets to retrieve the records.
+              </p>
+            )}
+        </section>
+
+        {/* REGISTERED CUSTOMERS */}
+
         <h2 style={{ marginTop: "35px" }}>
           Registered Customers
         </h2>
@@ -431,6 +525,8 @@ export default function AdminDashboard() {
             })}
           </div>
         )}
+
+        {/* TRANSACTION REQUESTS */}
 
         <section style={transactionSectionStyle}>
           <h2 style={{ color: "#e8bd65" }}>
@@ -641,6 +737,23 @@ const requestCardStyle = {
   borderRadius: "12px",
   padding: "20px",
   overflowWrap: "anywhere"
+};
+
+const walletGridStyle = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+  gap: "14px",
+  marginTop: "20px"
+};
+
+const walletAddressStyle = {
+  color: "#d8e4f0",
+  overflowWrap: "anywhere",
+  fontSize: "13px",
+  lineHeight: "1.7",
+  background: "#071426",
+  padding: "12px",
+  borderRadius: "7px"
 };
 
 const requestHeaderStyle = {
