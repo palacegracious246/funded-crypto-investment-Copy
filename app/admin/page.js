@@ -8,14 +8,17 @@ export default function AdminDashboard() {
   const [customers, setCustomers] = useState([]);
   const [requests, setRequests] = useState([]);
   const [companyWallets, setCompanyWallets] = useState([]);
+  const [depositAddresses, setDepositAddresses] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [requestsLoading, setRequestsLoading] = useState(true);
   const [walletsLoading, setWalletsLoading] = useState(false);
+  const [addressesLoading, setAddressesLoading] = useState(false);
 
   const [message, setMessage] = useState("");
   const [requestError, setRequestError] = useState("");
   const [walletError, setWalletError] = useState("");
+  const [addressError, setAddressError] = useState("");
 
   const [updating, setUpdating] = useState("");
   const [reasons, setReasons] = useState({});
@@ -114,6 +117,37 @@ export default function AdminDashboard() {
       setWalletError(error.message);
     } finally {
       setWalletsLoading(false);
+    }
+  }
+
+  async function loadCustomerDepositAddresses() {
+    setAddressesLoading(true);
+    setAddressError("");
+
+    try {
+      const token = await getToken();
+
+      const response = await fetch(
+        "/api/admin/customer-deposit-addresses",
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store"
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Unable to load customer deposit addresses."
+        );
+      }
+
+      setDepositAddresses(result.addresses || []);
+    } catch (error) {
+      setAddressError(error.message);
+    } finally {
+      setAddressesLoading(false);
     }
   }
 
@@ -394,6 +428,120 @@ export default function AdminDashboard() {
                 Click Load Company Wallets to retrieve the records.
               </p>
             )}
+        </section>
+
+        {/* CUSTOMER DEPOSIT ADDRESSES */}
+
+        <section style={transactionSectionStyle}>
+          <h2 style={{ color: "#e8bd65" }}>
+            Customer Deposit Addresses
+          </h2>
+
+          <p style={mutedStyle}>
+            Read-only records associated with individual customer accounts.
+          </p>
+
+          <p style={{ color: "#e8bd65", fontWeight: "bold" }}>
+            ADDRESS GENERATION AND REAL-MONEY DEPOSITS DISABLED
+          </p>
+
+          <button
+            onClick={loadCustomerDepositAddresses}
+            disabled={addressesLoading}
+            style={buttonStyle}
+          >
+            {addressesLoading
+              ? "Loading Customer Addresses..."
+              : "Load Customer Deposit Addresses"}
+          </button>
+
+          {addressError && (
+            <p style={errorMessageStyle}>{addressError}</p>
+          )}
+
+          {!addressesLoading &&
+            !addressError &&
+            depositAddresses.length === 0 && (
+              <p style={mutedStyle}>
+                No customer deposit-address records are currently available.
+                This does not mean a customer has made a deposit.
+              </p>
+            )}
+
+          {!addressesLoading && depositAddresses.length > 0 && (
+            <>
+              <p style={mutedStyle}>
+                Records loaded: {depositAddresses.length}
+              </p>
+
+              <div style={{ display: "grid", gap: "16px", marginTop: "20px" }}>
+                {depositAddresses.map((item) => (
+                  <article key={item.id} style={requestCardStyle}>
+                    <h3 style={{ color: "#e8bd65" }}>
+                      {item.customer?.full_name || "Customer"}
+                    </h3>
+
+                    <p style={mutedStyle}>
+                      {item.customer?.email || "Email unavailable"}
+                    </p>
+
+                    <p>
+                      <strong>Asset:</strong> {item.asset}
+                    </p>
+
+                    <p>
+                      <strong>Network:</strong> {item.network}
+                    </p>
+
+                    <p>
+                      <strong>Address status:</strong>{" "}
+                      <span style={statusStyle}>
+                        {item.status || "Unknown"}
+                      </span>
+                    </p>
+
+                    <p>
+                      <strong>Deposit address:</strong>
+                    </p>
+
+                    <p style={walletAddressStyle}>
+                      {item.address || "No address assigned"}
+                    </p>
+
+                    <p>
+                      <strong>Provider:</strong>{" "}
+                      {item.provider_name || "Not assigned"}
+                    </p>
+
+                    <p>
+                      <strong>Provider reference:</strong>{" "}
+                      {item.provider_reference || "Not available"}
+                    </p>
+
+                    <p>
+                      <strong>Created:</strong>{" "}
+                      {item.created_at
+                        ? new Date(item.created_at).toLocaleString()
+                        : "Date unavailable"}
+                    </p>
+
+                    <p style={requestIdStyle}>
+                      <strong>Customer record ID:</strong> {item.user_id}
+                    </p>
+
+                    <p style={requestIdStyle}>
+                      <strong>Address record ID:</strong> {item.id}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          <p style={noticeStyle}>
+            These are address metadata records only. They do not verify
+            blockchain payments, create wallets, or credit customer balances.
+          </p>
         </section>
 
         {/* REGISTERED CUSTOMERS */}
