@@ -2,9 +2,12 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 export default function LoginPage() {
+  const router = useRouter();
+
   const [mode, setMode] = useState("signup");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -58,15 +61,21 @@ export default function LoginPage() {
           );
         }
 
-        if (
-          profile.role === "admin" &&
-          profile.approval_status === "approved"
-        ) {
-          setMessage("Administrator login successful.");
-        } else if (profile.approval_status !== "approved") {
+        if (profile.approval_status !== "approved") {
+          await supabase.auth.signOut();
           setMessage("Your account is awaiting administrator approval.");
+          return;
+        }
+
+        if (profile.role === "admin") {
+          setMessage("Administrator login successful.");
+          router.replace("/admin");
+        } else if (profile.role === "customer") {
+          setMessage("Customer login successful.");
+          router.replace("/dashboard");
         } else {
-          setMessage("Customer login successful. Your account is approved.");
+          await supabase.auth.signOut();
+          setMessage("Your account role is not authorized.");
         }
       }
     } catch (error) {
