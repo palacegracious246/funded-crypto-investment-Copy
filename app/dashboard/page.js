@@ -13,69 +13,144 @@ export default function CustomerDashboard() {
   const [transactions, setTransactions] = useState([]);
   const [error, setError] = useState("");
 
+  // Protected accounting records
+  const [balances, setBalances] = useState([]);
+  const [balanceLoading, setBalanceLoading] = useState(true);
+  const [balanceError, setBalanceError] = useState("");
+
   // Live market data
   const [marketPrices, setMarketPrices] = useState(null);
   const [marketLoading, setMarketLoading] = useState(true);
   const [marketError, setMarketError] = useState("");
   const [marketUpdatedAt, setMarketUpdatedAt] = useState(null);
 
-  // Load customer account
+  // Load customer account and protected accounting records
   useEffect(() => {
+    let active = true;
+
     async function loadDashboard() {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
 
-      if (authError || !user) {
-        router.replace("/login");
-        return;
-      }
+        if (authError || !user) {
+          router.replace("/login");
+          return;
+        }
 
-      const { data: account, error: profileError } = await supabase
-        .from("profiles")
-        .select("full_name, email, role, approval_status")
-        .eq("id", user.id)
-        .single();
+        const { data: account, error: profileError } =
+          await supabase
+            .from("profiles")
+            .select("full_name, email, role, approval_status")
+            .eq("id", user.id)
+            .single();
 
-      if (profileError || !account) {
-        setError("Unable to load your account profile.");
+        if (!active) return;
+
+        if (profileError || !account) {
+          setError("Unable to load your account profile.");
+          setLoading(false);
+          return;
+        }
+
+        if (account.role !== "customer") {
+          setError("This dashboard is for customer accounts only.");
+          setLoading(false);
+          return;
+        }
+
+        setProfile({
+          ...account,
+          email: account.email || user.email,
+        });
+
+        if (account.approval_status !== "approved") {
+          setLoading(false);
+          return;
+        }
+
+        // Get the current authenticated session
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (!session?.access_token) {
+          setBalanceError("Please sign in again.");
+          setBalanceLoading(false);
+        } else {
+          // Retrieve balances from protected server API
+          try {
+            const balanceResponse = await fetch(
+              "/api/accounting/balances",
+              {
+                method: "GET",
+                headers: {
+                  Authorization: `Bearer ${session.access_token}`,
+                },
+                cache: "no-store",
+              }
+            );
+
+            const balanceData = await balanceResponse.json();
+
+            if (!balanceResponse.ok) {
+              throw new Error(
+                balanceData.error ||
+                  "Unable to load accounting records."
+              );
+            }
+
+            if (!active) return;
+
+            setBalances(balanceData.balances || []);
+            setBalanceError("");
+          } catch (err) {
+            if (active) {
+              setBalanceError(err.message);
+            }
+          } finally {
+            if (active) {
+              setBalanceLoading(false);
+            }
+          }
+        }
+
+        // Load customer transaction request history
+        const { data, error: transactionError } =
+          await supabase
+            .from("transaction_requests")
+            .select(
+              "id, request_type, asset, amount, status, created_at"
+            )
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false });
+
+        if (!active) return;
+
+        if (transactionError) {
+          setError(
+            "Transaction history is temporarily unavailable."
+          );
+        } else {
+          setTransactions(data || []);
+        }
+
         setLoading(false);
-        return;
+      } catch {
+        if (active) {
+          setError("Unable to load your dashboard.");
+          setLoading(false);
+        }
       }
-
-      if (account.role !== "customer") {
-        setError("This dashboard is for customer accounts only.");
-        setLoading(false);
-        return;
-      }
-
-      setProfile({
-        ...account,
-        email: account.email || user.email,
-      });
-
-      if (account.approval_status !== "approved") {
-        setLoading(false);
-        return;
-      }
-
-      const { data, error: transactionError } = await supabase
-        .from("transaction_requests")
-        .select("id, request_type, asset, amount, status, created_at")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
-
-      if (transactionError) {
-        setError("Transaction history is temporarily unavailable.");
-      } else {
-        setTransactions(data || []);
-      }
-
-      setLoading(false);
     }
 
     loadDashboard();
+
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   // Load cryptocurrency prices and refresh every 60 seconds
@@ -89,7 +164,9 @@ export default function CustomerDashboard() {
         });
 
         if (!response.ok) {
-          throw new Error("Unable to retrieve current market prices.");
+          throw new Error(
+            "Unable to retrieve current market prices."
+          );
         }
 
         const data = await response.json();
@@ -199,18 +276,31 @@ export default function CustomerDashboard() {
         <p className="nav-label">MENU</p>
 
         <nav>
-          <a className="nav-link active" href="#overview">▦ Overview</a>
-          <a className="nav-link" href="#market">◈ Crypto Market</a>
-          <a className="nav-link" href="#portfolio">▤ Portfolio</a>
-          <a className="nav-link" href="#transactions">↔ Transactions</a>
-          <a className="nav-link" href="#account">⚙ Account Settings</a>
+          <a className="nav-link active" href="#overview">
+            ▦ Overview
+          </a>
+          <a className="nav-link" href="#market">
+            ◈ Crypto Market
+          </a>
+          <a className="nav-link" href="#portfolio">
+            ▤ Portfolio
+          </a>
+          <a className="nav-link" href="#transactions">
+            ↔ Transactions
+          </a>
+          <a className="nav-link" href="#account">
+            ⚙ Account Settings
+          </a>
         </nav>
 
         <div className="sidebar-bottom">
           <div className="support-box">
             <span>Need assistance?</span>
-            <p>Contact our support team for account-related questions.</p>
+            <p>
+              Contact our support team for account-related questions.
+            </p>
           </div>
+
           <button className="logout" onClick={handleLogout}>
             ↪ Log Out
           </button>
@@ -223,9 +313,12 @@ export default function CustomerDashboard() {
             <span className="eyebrow">CUSTOMER PORTAL</span>
             <h1>Dashboard</h1>
           </div>
+
           <div className="user-info">
             <div className="avatar">
-              {(profile.full_name || "C").charAt(0).toUpperCase()}
+              {(profile.full_name || "C")
+                .charAt(0)
+                .toUpperCase()}
             </div>
             <div>
               <strong>{profile.full_name || "Customer"}</strong>
@@ -237,9 +330,14 @@ export default function CustomerDashboard() {
         <section id="overview" className="welcome">
           <div>
             <span className="eyebrow">ACCOUNT OVERVIEW</span>
-            <h2>Welcome back, {profile.full_name || "Customer"}</h2>
-            <p>Your customer account is approved and ready to explore.</p>
+            <h2>
+              Welcome back, {profile.full_name || "Customer"}
+            </h2>
+            <p>
+              Your customer account is approved and ready to explore.
+            </p>
           </div>
+
           <span className="status">● Approved</span>
         </section>
 
@@ -251,11 +349,13 @@ export default function CustomerDashboard() {
             <h3 className="gold-text">Approved</h3>
             <small>Your registration is approved</small>
           </div>
+
           <div className="stat-card">
             <span>SUPPORTED ASSETS</span>
             <h3>04</h3>
             <small>Digital currencies available to explore</small>
           </div>
+
           <div className="stat-card">
             <span>TRANSACTION REQUESTS</span>
             <h3>{transactions.length}</h3>
@@ -333,28 +433,61 @@ export default function CustomerDashboard() {
           )}
         </section>
 
+        {/* PROTECTED ACCOUNTING RECORDS */}
         <section id="portfolio" className="section">
           <div className="section-heading">
             <div>
-              <span className="eyebrow">PORTFOLIO</span>
+              <span className="eyebrow">ACCOUNTING RECORDS</span>
               <h2>Portfolio Overview</h2>
             </div>
+            <span className="demo-label">DEMO ACCOUNTING</span>
           </div>
 
           <div className="portfolio-card">
             <div className="portfolio-icon">◈</div>
-            <div>
-              <h3>Portfolio tracking is not connected</h3>
+
+            <div className="portfolio-content">
+              <h3>Customer Accounting Balances</h3>
+
               <p>
-                Your dashboard does not currently hold or display
-                investment balances. Portfolio tracking can be added
-                when a verified data source is connected.
+                These records are retrieved from the protected
+                server-side accounting system. They are not
+                evidence of real cryptocurrency holdings.
               </p>
-              <span className="demo-label">DEMO ENVIRONMENT</span>
+
+              {balanceLoading && (
+                <p>Loading accounting records...</p>
+              )}
+
+              {balanceError && (
+                <p className="market-error">{balanceError}</p>
+              )}
+
+              {!balanceLoading &&
+                !balanceError &&
+                balances.length === 0 && (
+                  <p>No accounting records are available yet.</p>
+                )}
+
+              {!balanceLoading &&
+                !balanceError &&
+                balances.map((item) => (
+                  <div className="balance-row" key={item.asset}>
+                    <strong>{item.asset}</strong>
+                    <strong>
+                      {Number(item.calculated_balance).toFixed(8)}
+                    </strong>
+                  </div>
+                ))}
+
+              <span className="demo-label">
+                NO REAL-MONEY TRANSACTIONS · NO LIVE TRADING
+              </span>
             </div>
           </div>
         </section>
 
+        {/* TRANSACTION HISTORY */}
         <section id="transactions" className="section">
           <div className="section-heading">
             <div>
@@ -382,6 +515,7 @@ export default function CustomerDashboard() {
                       <th>DATE</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     {transactions.map((item) => (
                       <tr key={item.id}>
@@ -394,7 +528,9 @@ export default function CustomerDashboard() {
                           </span>
                         </td>
                         <td>
-                          {new Date(item.created_at).toLocaleDateString()}
+                          {new Date(
+                            item.created_at
+                          ).toLocaleDateString()}
                         </td>
                       </tr>
                     ))}
@@ -405,6 +541,7 @@ export default function CustomerDashboard() {
           </div>
         </section>
 
+        {/* ACCOUNT SETTINGS */}
         <section id="account" className="section">
           <div className="section-heading">
             <div>
@@ -418,14 +555,17 @@ export default function CustomerDashboard() {
               <span>FULL NAME</span>
               <strong>{profile.full_name || "Not provided"}</strong>
             </div>
+
             <div>
               <span>EMAIL ADDRESS</span>
               <strong>{profile.email || "Not available"}</strong>
             </div>
+
             <div>
               <span>ACCOUNT TYPE</span>
               <strong>Customer</strong>
             </div>
+
             <div>
               <span>APPROVAL STATUS</span>
               <strong className="gold-text">Approved</strong>
@@ -440,7 +580,9 @@ export default function CustomerDashboard() {
       </main>
 
       <style jsx>{`
-        * { box-sizing: border-box; }
+        * {
+          box-sizing: border-box;
+        }
 
         .dashboard {
           min-height: 100vh;
@@ -471,7 +613,10 @@ export default function CustomerDashboard() {
           letter-spacing: 1px;
         }
 
-        .brand strong, .brand small { display: block; }
+        .brand strong,
+        .brand small {
+          display: block;
+        }
 
         .brand small {
           color: #c9a85d;
@@ -491,15 +636,22 @@ export default function CustomerDashboard() {
           font-size: 16px;
         }
 
-        .nav-label, .eyebrow {
+        .nav-label,
+        .eyebrow {
           color: #b89a5a;
           font-size: 10px;
           letter-spacing: 1.7px;
           font-weight: bold;
         }
 
-        .nav-label { margin: 50px 0 15px 10px; }
-        nav { display: grid; gap: 8px; }
+        .nav-label {
+          margin: 50px 0 15px 10px;
+        }
+
+        nav {
+          display: grid;
+          gap: 8px;
+        }
 
         .nav-link {
           text-decoration: none;
@@ -509,12 +661,15 @@ export default function CustomerDashboard() {
           font-size: 13px;
         }
 
-        .nav-link:hover, .nav-link.active {
+        .nav-link:hover,
+        .nav-link.active {
           background: #192b40;
           color: #e4c477;
         }
 
-        .sidebar-bottom { margin-top: auto; }
+        .sidebar-bottom {
+          margin-top: auto;
+        }
 
         .support-box {
           background: #13243a;
@@ -546,16 +701,28 @@ export default function CustomerDashboard() {
           max-width: 1600px;
         }
 
-        .topbar, .section-heading, .welcome {
+        .topbar,
+        .section-heading,
+        .welcome {
           display: flex;
           align-items: center;
           justify-content: space-between;
           gap: 18px;
         }
 
-        .topbar { margin-bottom: 30px; }
-        h1 { font-size: 27px; margin: 8px 0 0; }
-        h2 { font-size: 19px; margin: 8px 0; }
+        .topbar {
+          margin-bottom: 30px;
+        }
+
+        h1 {
+          font-size: 27px;
+          margin: 8px 0 0;
+        }
+
+        h2 {
+          font-size: 19px;
+          margin: 8px 0;
+        }
 
         .user-info {
           display: flex;
@@ -563,8 +730,14 @@ export default function CustomerDashboard() {
           gap: 12px;
         }
 
-        .user-info strong, .user-info small { display: block; }
-        .user-info strong { font-size: 13px; }
+        .user-info strong,
+        .user-info small {
+          display: block;
+        }
+
+        .user-info strong {
+          font-size: 13px;
+        }
 
         .user-info small {
           color: #8fa2b8;
@@ -590,14 +763,18 @@ export default function CustomerDashboard() {
           background: linear-gradient(115deg, #14263c, #101c2e);
         }
 
-        .welcome h2 { font-size: 22px; }
+        .welcome h2 {
+          font-size: 22px;
+        }
 
-        .welcome p, .muted {
+        .welcome p,
+        .muted {
           color: #91a2b7;
           font-size: 12px;
         }
 
-        .status, .transaction-status {
+        .status,
+        .transaction-status {
           color: #6fd5a0;
           background: #143b30;
           border-radius: 30px;
@@ -613,16 +790,22 @@ export default function CustomerDashboard() {
           margin: 22px 0 35px;
         }
 
-        .stat-card, .asset-card, .table-card,
-        .account-card, .portfolio-card {
+        .stat-card,
+        .asset-card,
+        .table-card,
+        .account-card,
+        .portfolio-card {
           background: #101e30;
           border: 1px solid #253951;
           border-radius: 12px;
         }
 
-        .stat-card { padding: 21px; }
+        .stat-card {
+          padding: 21px;
+        }
 
-        .stat-card span, .account-card span {
+        .stat-card span,
+        .account-card span {
           color: #91a2b7;
           font-size: 10px;
           letter-spacing: 1px;
@@ -638,9 +821,18 @@ export default function CustomerDashboard() {
           font-size: 11px;
         }
 
-        .gold-text { color: #e2c273 !important; }
-        .section { margin-bottom: 35px; scroll-margin-top: 25px; }
-        .section-heading { margin-bottom: 17px; }
+        .gold-text {
+          color: #e2c273 !important;
+        }
+
+        .section {
+          margin-bottom: 35px;
+          scroll-margin-top: 25px;
+        }
+
+        .section-heading {
+          margin-bottom: 17px;
+        }
 
         .asset-grid {
           display: grid;
@@ -666,10 +858,19 @@ export default function CustomerDashboard() {
           font-weight: bold;
         }
 
-        .asset-card h3 { font-size: 14px; margin: 0 0 5px; }
-        .asset-card span { color: #91a2b7; font-size: 11px; }
+        .asset-card h3 {
+          font-size: 14px;
+          margin: 0 0 5px;
+        }
 
-        .asset-details { min-width: 0; }
+        .asset-card span {
+          color: #91a2b7;
+          font-size: 11px;
+        }
+
+        .asset-details {
+          min-width: 0;
+        }
 
         .asset-price {
           display: block;
@@ -684,8 +885,13 @@ export default function CustomerDashboard() {
           margin-top: 6px;
         }
 
-        .positive { color: #6fd5a0 !important; }
-        .negative { color: #ff7777 !important; }
+        .positive {
+          color: #6fd5a0 !important;
+        }
+
+        .negative {
+          color: #ff7777 !important;
+        }
 
         .asset-status {
           margin-left: auto;
@@ -694,7 +900,8 @@ export default function CustomerDashboard() {
           flex-shrink: 0;
         }
 
-        .market-message, .market-updated {
+        .market-message,
+        .market-updated {
           color: #91a2b7;
           font-size: 11px;
           margin-top: 12px;
@@ -713,18 +920,28 @@ export default function CustomerDashboard() {
           padding: 24px;
         }
 
-        .portfolio-icon, .empty-icon {
+        .portfolio-content {
+          width: 100%;
+          min-width: 0;
+        }
+
+        .portfolio-icon,
+        .empty-icon {
           display: grid;
           place-items: center;
           width: 43px;
           height: 43px;
+          flex-shrink: 0;
           background: #27364a;
           border-radius: 10px;
           color: #e2c273;
           font-size: 22px;
         }
 
-        .portfolio-card h3 { margin: 3px 0 9px; font-size: 15px; }
+        .portfolio-card h3 {
+          margin: 3px 0 9px;
+          font-size: 15px;
+        }
 
         .portfolio-card p {
           color: #91a2b7;
@@ -740,29 +957,63 @@ export default function CustomerDashboard() {
           margin-top: 7px;
         }
 
-        .table-card { overflow: hidden; }
-        .empty-state { text-align: center; padding: 35px 15px; }
+        .balance-row {
+          padding: 12px 0;
+          border-bottom: 1px solid #26384d;
+          display: flex;
+          justify-content: space-between;
+          gap: 15px;
+          font-size: 13px;
+        }
 
-        .empty-icon { margin: 0 auto 13px; }
-        .empty-state h3 { font-size: 14px; }
+        .table-card {
+          overflow: hidden;
+        }
+
+        .empty-state {
+          text-align: center;
+          padding: 35px 15px;
+        }
+
+        .empty-icon {
+          margin: 0 auto 13px;
+        }
+
+        .empty-state h3 {
+          font-size: 14px;
+        }
 
         .empty-state p {
           color: #91a2b7;
           font-size: 12px;
         }
 
-        .table-scroll { overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; min-width: 570px; }
+        .table-scroll {
+          overflow-x: auto;
+        }
 
-        th, td {
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          min-width: 570px;
+        }
+
+        th,
+        td {
           padding: 16px;
           text-align: left;
           border-bottom: 1px solid #26384d;
           font-size: 11px;
         }
 
-        th { color: #91a2b7; font-size: 9px; }
-        .transaction-status { padding: 5px 9px; }
+        th {
+          color: #91a2b7;
+          font-size: 9px;
+        }
+
+        .transaction-status {
+          padding: 5px 9px;
+        }
 
         .account-card {
           padding: 22px;
@@ -787,7 +1038,10 @@ export default function CustomerDashboard() {
           font-size: 10px;
         }
 
-        .notice { color: #e2c273; font-size: 12px; }
+        .notice {
+          color: #e2c273;
+          font-size: 12px;
+        }
 
         .loading {
           min-height: 100vh;
@@ -811,7 +1065,11 @@ export default function CustomerDashboard() {
           margin: auto;
         }
 
-        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes spin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
 
         .pending-card {
           max-width: 430px;
@@ -821,7 +1079,9 @@ export default function CustomerDashboard() {
           background: #101e30;
         }
 
-        .pending-card .brand-mark { margin: 0 auto 20px; }
+        .pending-card .brand-mark {
+          margin: 0 auto 20px;
+        }
 
         .pending-card button {
           padding: 12px 22px;
@@ -832,9 +1092,19 @@ export default function CustomerDashboard() {
         }
 
         @media (max-width: 900px) {
-          .sidebar { width: 205px; padding: 22px 14px; }
-          .main { margin-left: 205px; padding: 25px 20px; }
-          .stats { grid-template-columns: 1fr; }
+          .sidebar {
+            width: 205px;
+            padding: 22px 14px;
+          }
+
+          .main {
+            margin-left: 205px;
+            padding: 25px 20px;
+          }
+
+          .stats {
+            grid-template-columns: 1fr;
+          }
         }
 
         @media (max-width: 650px) {
@@ -844,21 +1114,53 @@ export default function CustomerDashboard() {
             padding: 15px;
           }
 
-          .nav-label { margin-top: 20px; }
-          nav { grid-template-columns: repeat(2, 1fr); }
-          .sidebar-bottom { margin-top: 15px; }
-          .support-box { display: none; }
-          .main { margin-left: 0; padding: 22px 15px; }
+          .nav-label {
+            margin-top: 20px;
+          }
 
-          .topbar, .welcome, .section-heading {
+          nav {
+            grid-template-columns: repeat(2, 1fr);
+          }
+
+          .sidebar-bottom {
+            margin-top: 15px;
+          }
+
+          .support-box {
+            display: none;
+          }
+
+          .main {
+            margin-left: 0;
+            padding: 22px 15px;
+          }
+
+          .topbar,
+          .welcome,
+          .section-heading {
             align-items: flex-start;
           }
 
-          .welcome { flex-direction: column; }
-          .asset-grid, .account-card { grid-template-columns: 1fr; }
-          .asset-status { font-size: 9px; }
-          footer { flex-direction: column; }
-          .user-info small { display: none; }
+          .welcome {
+            flex-direction: column;
+          }
+
+          .asset-grid,
+          .account-card {
+            grid-template-columns: 1fr;
+          }
+
+          .asset-status {
+            font-size: 9px;
+          }
+
+          footer {
+            flex-direction: column;
+          }
+
+          .user-info small {
+            display: none;
+          }
         }
       `}</style>
     </div>
