@@ -16,6 +16,7 @@ export default function AdminDashboard() {
 
   const [updating, setUpdating] = useState("");
   const [reasons, setReasons] = useState({});
+  const [requestReasons, setRequestReasons] = useState({});
 
   async function getToken() {
     const { data, error } = await supabase.auth.getSession();
@@ -66,15 +67,12 @@ export default function AdminDashboard() {
     try {
       const token = await getToken();
 
-      const response = await fetch(
-        "/api/admin/transaction-requests",
-        {
-          headers: {
-            Authorization: `Bearer ${token}`
-          },
-          cache: "no-store"
-        }
-      );
+      const response = await fetch("/api/admin/transaction-requests", {
+        headers: {
+          Authorization: `Bearer ${token}`
+        },
+        cache: "no-store"
+      });
 
       const result = await response.json();
 
@@ -155,11 +153,7 @@ export default function AdminDashboard() {
       return;
     }
 
-    performAction(
-      customer,
-      { action, reason },
-      successMessage
-    );
+    performAction(customer, { action, reason }, successMessage);
   }
 
   function updateApproval(customer, status) {
@@ -176,6 +170,73 @@ export default function AdminDashboard() {
       { approval_status: status, reason },
       `Customer ${status} successfully.`
     );
+  }
+
+  async function reviewTransactionRequest(request, status) {
+    const reason = (requestReasons[request.id] || "").trim();
+
+    if (!reason) {
+      setRequestError("Enter a reason before reviewing this request.");
+      return;
+    }
+
+    if (reason.length > 1000) {
+      setRequestError("The review reason cannot exceed 1000 characters.");
+      return;
+    }
+
+    const customerName =
+      request.customer?.full_name ||
+      request.customer?.email ||
+      "this customer";
+
+    const confirmed = window.confirm(
+      `Confirm ${status} for this ${request.request_type} request from ${customerName}?\n\nThis only changes the request record. No cryptocurrency will be transferred and no customer balance will change.`
+    );
+
+    if (!confirmed) return;
+
+    setUpdating(request.id);
+    setRequestError("");
+
+    try {
+      const token = await getToken();
+
+      const response = await fetch("/api/admin/transaction-requests", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          request_id: request.id,
+          status,
+          reason
+        })
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Unable to review this request."
+        );
+      }
+
+      setRequestReasons((previous) => ({
+        ...previous,
+        [request.id]: ""
+      }));
+
+      setRequestError("");
+      setMessage(result.message || `Request ${status}.`);
+
+      await loadTransactionRequests();
+    } catch (error) {
+      setRequestError(error.message);
+    } finally {
+      setUpdating("");
+    }
   }
 
   useEffect(() => {
@@ -240,9 +301,7 @@ export default function AdminDashboard() {
         </button>
 
         {message && (
-          <p style={messageStyle}>
-            {message}
-          </p>
+          <p style={messageStyle}>{message}</p>
         )}
 
         <h2 style={{ marginTop: "35px" }}>
@@ -256,7 +315,7 @@ export default function AdminDashboard() {
         ) : (
           <div style={{ display: "grid", gap: "20px" }}>
             {customers.map((customer) => {
-              const frozen = Boolean(customer.account_frozen);
+              const isFrozen = Boolean(customer.account_frozen);
               const held = Boolean(customer.withdrawals_on_hold);
               const busy = updating.startsWith(customer.id);
 
@@ -277,14 +336,18 @@ export default function AdminDashboard() {
 
                   <p>
                     <strong>Account:</strong>{" "}
-                    <span style={{ color: frozen ? "#ff7777" : "#65d69a" }}>
-                      {frozen ? "FROZEN" : "ACTIVE"}
+                    <span style={{
+                      color: isFrozen ? "#ff7777" : "#65d69a"
+                    }}>
+                      {isFrozen ? "FROZEN" : "ACTIVE"}
                     </span>
                   </p>
 
                   <p>
                     <strong>Withdrawals:</strong>{" "}
-                    <span style={{ color: held ? "#ff7777" : "#65d69a" }}>
+                    <span style={{
+                      color: held ? "#ff7777" : "#65d69a"
+                    }}>
                       {held ? "ON HOLD" : "NOT ON HOLD"}
                     </span>
                   </p>
@@ -332,15 +395,15 @@ export default function AdminDashboard() {
                       onClick={() =>
                         manageCustomer(
                           customer,
-                          frozen ? "unfreeze_account" : "freeze_account",
-                          frozen
+                          isFrozen ? "unfreeze_account" : "freeze_account",
+                          isFrozen
                             ? "Customer account unfrozen."
                             : "Customer account frozen."
                         )
                       }
-                      style={frozen ? approveStyle : rejectStyle}
+                      style={isFrozen ? approveStyle : rejectStyle}
                     >
-                      {frozen ? "Unfreeze Account" : "Freeze Account"}
+                      {isFrozen ? "Unfreeze Account" : "Freeze Account"}
                     </button>
 
                     <button
@@ -375,26 +438,14 @@ export default function AdminDashboard() {
           </h2>
 
           <p style={mutedStyle}>
-            Administrator transaction-request overview.
+            Review customer deposit and withdrawal requests.
           </p>
 
           <div style={statsStyle}>
-            <StatCard
-              label="Requests Loaded"
-              value={requests.length}
-            />
-            <StatCard
-              label="Deposit Requests"
-              value={depositRequests}
-            />
-            <StatCard
-              label="Withdrawal Requests"
-              value={withdrawalRequests}
-            />
-            <StatCard
-              label="Pending Requests"
-              value={pendingRequests}
-            />
+            <StatCard label="Requests Loaded" value={requests.length} />
+            <StatCard label="Deposit Requests" value={depositRequests} />
+            <StatCard label="Withdrawal Requests" value={withdrawalRequests} />
+            <StatCard label="Pending Requests" value={pendingRequests} />
           </div>
 
           <button
@@ -406,9 +457,7 @@ export default function AdminDashboard() {
           </button>
 
           {requestError && (
-            <p style={errorMessageStyle}>
-              {requestError}
-            </p>
+            <p style={errorMessageStyle}>{requestError}</p>
           )}
 
           {requestsLoading ? (
@@ -422,12 +471,12 @@ export default function AdminDashboard() {
               {requests.map((request) => {
                 const customer = request.customer;
                 const isDeposit = request.request_type === "deposit";
+                const isPending =
+                  request.status?.toLowerCase() === "pending";
+                const busy = updating === request.id;
 
                 return (
-                  <article
-                    key={request.id}
-                    style={requestCardStyle}
-                  >
+                  <article key={request.id} style={requestCardStyle}>
                     <div style={requestHeaderStyle}>
                       <h3 style={{ color: "#e8bd65", margin: 0 }}>
                         {isDeposit ? "Deposit Request" : "Withdrawal Request"}
@@ -456,13 +505,9 @@ export default function AdminDashboard() {
                       {String(request.amount)} {request.asset}
                     </p>
 
-                    <p>
-                      <strong>Request ID:</strong>
-                    </p>
+                    <p><strong>Request ID:</strong></p>
 
-                    <p style={requestIdStyle}>
-                      {request.id}
-                    </p>
+                    <p style={requestIdStyle}>{request.id}</p>
 
                     <p>
                       <strong>Submitted:</strong>{" "}
@@ -471,9 +516,60 @@ export default function AdminDashboard() {
                         : "Date unavailable"}
                     </p>
 
+                    {isPending && (
+                      <>
+                        <label style={labelStyle}>
+                          Mandatory review reason
+                        </label>
+
+                        <textarea
+                          value={requestReasons[request.id] || ""}
+                          onChange={(event) =>
+                            setRequestReasons((previous) => ({
+                              ...previous,
+                              [request.id]: event.target.value
+                            }))
+                          }
+                          placeholder="Explain why this request is being approved or rejected..."
+                          rows={3}
+                          maxLength={1000}
+                          style={textareaStyle}
+                        />
+
+                        <div style={actionsStyle}>
+                          <button
+                            disabled={busy || updating !== ""}
+                            onClick={() =>
+                              reviewTransactionRequest(request, "approved")
+                            }
+                            style={approveStyle}
+                          >
+                            {busy ? "Processing..." : "Approve Request"}
+                          </button>
+
+                          <button
+                            disabled={busy || updating !== ""}
+                            onClick={() =>
+                              reviewTransactionRequest(request, "rejected")
+                            }
+                            style={rejectStyle}
+                          >
+                            {busy ? "Processing..." : "Reject Request"}
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {!isPending && (
+                      <p style={mutedStyle}>
+                        This request has already been reviewed. No further
+                        decision is available.
+                      </p>
+                    )}
+
                     <p style={mutedStyle}>
-                      This is a transaction request record, not proof of
-                      a completed blockchain transaction.
+                      This is a request record, not proof of a completed
+                      blockchain transaction.
                     </p>
                   </article>
                 );
