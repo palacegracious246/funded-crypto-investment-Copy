@@ -9,23 +9,28 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [updating, setUpdating] = useState("");
+  const [reasons, setReasons] = useState({});
+
+  async function getToken() {
+    const { data, error } = await supabase.auth.getSession();
+
+    if (error) throw error;
+
+    const token = data.session?.access_token;
+
+    if (!token) {
+      throw new Error("Please log in with your administrator account.");
+    }
+
+    return token;
+  }
 
   async function loadCustomers() {
     setLoading(true);
     setMessage("");
 
     try {
-      const { data: sessionData, error: sessionError } =
-        await supabase.auth.getSession();
-
-      if (sessionError) throw sessionError;
-
-      const token = sessionData.session?.access_token;
-
-      if (!token) {
-        setMessage("Please log in with your administrator account first.");
-        return;
-      }
+      const token = await getToken();
 
       const response = await fetch("/api/admin/customers", {
         headers: {
@@ -37,7 +42,7 @@ export default function AdminDashboard() {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(result.error || "Access denied.");
+        throw new Error(result.error || "Unable to load customers.");
       }
 
       setCustomers(result.customers || []);
@@ -48,15 +53,14 @@ export default function AdminDashboard() {
     }
   }
 
-  async function updateCustomer(id, status) {
-    setUpdating(id);
+  async function performAction(customer, payload, successMessage) {
+    const key = `${customer.id}-${payload.action || payload.approval_status}`;
+
+    setUpdating(key);
     setMessage("");
 
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-
-      if (!token) throw new Error("Please log in again.");
+      const token = await getToken();
 
       const response = await fetch("/api/admin/customers", {
         method: "PATCH",
@@ -65,24 +69,66 @@ export default function AdminDashboard() {
           Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
-          id,
-          approval_status: status
+          id: customer.id,
+          ...payload
         })
       });
 
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(result.error || "Update failed.");
+        throw new Error(result.error || "Administrator action failed.");
       }
 
-      setMessage(`Customer successfully ${status}.`);
+      setMessage(successMessage);
+      setReasons((previous) => ({
+        ...previous,
+        [customer.id]: ""
+      }));
+
       await loadCustomers();
     } catch (error) {
       setMessage(error.message);
     } finally {
       setUpdating("");
     }
+  }
+
+  function manageCustomer(customer, action, successMessage) {
+    const reason = (reasons[customer.id] || "").trim();
+
+    if (!reason) {
+      setMessage("Enter a reason before changing a customer account.");
+      return;
+    }
+
+    if (!window.confirm(
+      `Confirm this action for ${customer.full_name || customer.email || "this customer"}?`
+    )) {
+      return;
+    }
+
+    performAction(
+      customer,
+      { action, reason },
+      successMessage
+    );
+  }
+
+  function updateApproval(customer, status) {
+    const reason =
+      (reasons[customer.id] || "").trim() ||
+      `Administrator changed approval status to ${status}.`;
+
+    if (!window.confirm(`Confirm ${status} for this customer?`)) {
+      return;
+    }
+
+    performAction(
+      customer,
+      { approval_status: status, reason },
+      `Customer ${status} successfully.`
+    );
   }
 
   useEffect(() => {
@@ -93,14 +139,21 @@ export default function AdminDashboard() {
     (customer) => customer.approval_status === "pending"
   ).length;
 
+  const approved = customers.filter(
+    (customer) => customer.approval_status === "approved"
+  ).length;
+
+  const frozen = customers.filter(
+    (customer) => customer.account_frozen
+  ).length;
+
+  const withdrawalHolds = customers.filter(
+    (customer) => customer.withdrawals_on_hold
+  ).length;
+
   return (
-    <main style={{
-      minHeight: "100vh",
-      background: "#071426",
-      color: "#ffffff",
-      padding: "30px 20px"
-    }}>
-      <div style={{ maxWidth: "1050px", margin: "auto" }}>
+    <main style={pageStyle}>
+      <div style={containerStyle}>
         <h1 style={{ color: "#e8bd65" }}>
           Administrator Dashboard
         </h1>
@@ -109,51 +162,29 @@ export default function AdminDashboard() {
           Funded Crypto Investment — Customer Management
         </p>
 
-        <div style={{
-          display: "flex",
-          gap: "15px",
-          flexWrap: "wrap",
-          margin: "25px 0"
-        }}>
-          <div style={cardStyle}>
-            <small>Total Customers</small>
-            <h2>{customers.length}</h2>
-          </div>
-
-          <div style={cardStyle}>
-            <small>Pending Approval</small>
-            <h2>{pending}</h2>
-          </div>
-
-          <div style={cardStyle}>
-            <small>Approved</small>
-            <h2>
-              {customers.filter(
-                c => c.approval_status === "approved"
-              ).length}
-            </h2>
-          </div>
+        <div style={statsStyle}>
+          <StatCard label="Total Customers" value={customers.length} />
+          <StatCard label="Pending Approval" value={pending} />
+          <StatCard label="Approved" value={approved} />
+          <StatCard label="Frozen Accounts" value={frozen} />
+          <StatCard label="Withdrawal Holds" value={withdrawalHolds} />
         </div>
 
         <button
           onClick={loadCustomers}
+          disabled={loading}
           style={buttonStyle}
         >
-          Refresh Customers
+          {loading ? "Refreshing..." : "Refresh Customers"}
         </button>
 
         {message && (
-          <p style={{
-            background: "#172f48",
-            padding: "14px",
-            borderRadius: "8px",
-            marginTop: "18px"
-          }}>
+          <p style={messageStyle}>
             {message}
           </p>
         )}
 
-        <h2 style={{ marginTop: "30px" }}>
+        <h2 style={{ marginTop: "35px" }}>
           Registered Customers
         </h2>
 
@@ -162,70 +193,118 @@ export default function AdminDashboard() {
         ) : customers.length === 0 ? (
           <p>No customer records available.</p>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              minWidth: "650px"
-            }}>
-              <thead>
-                <tr style={{ textAlign: "left", color: "#e8bd65" }}>
-                  <th style={cellStyle}>Customer</th>
-                  <th style={cellStyle}>Email</th>
-                  <th style={cellStyle}>Status</th>
-                  <th style={cellStyle}>Action</th>
-                </tr>
-              </thead>
+          <div style={{ display: "grid", gap: "20px" }}>
+            {customers.map((customer) => {
+              const frozen = Boolean(customer.account_frozen);
+              const held = Boolean(customer.withdrawals_on_hold);
+              const busy = updating.startsWith(customer.id);
 
-              <tbody>
-                {customers.map(customer => (
-                  <tr key={customer.id}>
-                    <td style={cellStyle}>
-                      {customer.full_name || "Not provided"}
-                    </td>
+              return (
+                <section key={customer.id} style={customerCardStyle}>
+                  <h3 style={{ color: "#e8bd65" }}>
+                    {customer.full_name || "Customer"}
+                  </h3>
 
-                    <td style={cellStyle}>
-                      {customer.email || "Not provided"}
-                    </td>
+                  <p style={mutedStyle}>
+                    {customer.email || "Email not provided"}
+                  </p>
 
-                    <td style={cellStyle}>
-                      {customer.approval_status}
-                    </td>
+                  <p>
+                    <strong>Approval:</strong>{" "}
+                    {customer.approval_status}
+                  </p>
 
-                    <td style={cellStyle}>
-                      {customer.approval_status === "pending" ? (
-                        <div style={{
-                          display: "flex",
-                          gap: "8px"
-                        }}>
-                          <button
-                            disabled={updating === customer.id}
-                            onClick={() => updateCustomer(
-                              customer.id, "approved"
-                            )}
-                            style={approveStyle}
-                          >
-                            Approve
-                          </button>
+                  <p>
+                    <strong>Account:</strong>{" "}
+                    <span style={{ color: frozen ? "#ff7777" : "#65d69a" }}>
+                      {frozen ? "FROZEN" : "ACTIVE"}
+                    </span>
+                  </p>
 
-                          <button
-                            disabled={updating === customer.id}
-                            onClick={() => updateCustomer(
-                              customer.id, "rejected"
-                            )}
-                            style={rejectStyle}
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      ) : (
-                        "No action"
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                  <p>
+                    <strong>Withdrawals:</strong>{" "}
+                    <span style={{ color: held ? "#ff7777" : "#65d69a" }}>
+                      {held ? "ON HOLD" : "NOT ON HOLD"}
+                    </span>
+                  </p>
+
+                  <label style={labelStyle}>
+                    Reason for administrative action
+                  </label>
+
+                  <textarea
+                    value={reasons[customer.id] || ""}
+                    onChange={(event) =>
+                      setReasons((previous) => ({
+                        ...previous,
+                        [customer.id]: event.target.value
+                      }))
+                    }
+                    placeholder="Enter the reason for your action..."
+                    rows={2}
+                    style={textareaStyle}
+                  />
+
+                  <div style={actionsStyle}>
+                    {customer.approval_status === "pending" && (
+                      <>
+                        <button
+                          disabled={busy}
+                          onClick={() => updateApproval(customer, "approved")}
+                          style={approveStyle}
+                        >
+                          Approve
+                        </button>
+
+                        <button
+                          disabled={busy}
+                          onClick={() => updateApproval(customer, "rejected")}
+                          style={rejectStyle}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        manageCustomer(
+                          customer,
+                          frozen ? "unfreeze_account" : "freeze_account",
+                          frozen
+                            ? "Customer account unfrozen."
+                            : "Customer account frozen."
+                        )
+                      }
+                      style={frozen ? approveStyle : rejectStyle}
+                    >
+                      {frozen ? "Unfreeze Account" : "Freeze Account"}
+                    </button>
+
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        manageCustomer(
+                          customer,
+                          held ? "release_withdrawals" : "hold_withdrawals",
+                          held
+                            ? "Withdrawal hold released."
+                            : "Withdrawals placed on hold."
+                        )
+                      }
+                      style={held ? approveStyle : buttonStyle}
+                    >
+                      {held ? "Release Withdrawals" : "Hold Withdrawals"}
+                    </button>
+                  </div>
+
+                  {busy && (
+                    <p style={mutedStyle}>Updating customer...</p>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
       </div>
@@ -233,22 +312,79 @@ export default function AdminDashboard() {
   );
 }
 
-const cardStyle = {
+function StatCard({ label, value }) {
+  return (
+    <div style={statCardStyle}>
+      <small style={mutedStyle}>{label}</small>
+      <h2>{value}</h2>
+    </div>
+  );
+}
+
+const pageStyle = {
+  minHeight: "100vh",
+  background: "#071426",
+  color: "#ffffff",
+  padding: "30px 20px"
+};
+
+const containerStyle = {
+  maxWidth: "1050px",
+  margin: "auto"
+};
+
+const statsStyle = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+  gap: "14px",
+  margin: "25px 0"
+};
+
+const statCardStyle = {
   background: "#10223a",
   border: "1px solid #263d57",
   borderRadius: "12px",
-  padding: "20px",
-  minWidth: "150px",
-  flex: "1"
+  padding: "18px"
 };
 
-const cellStyle = {
-  padding: "14px 10px",
-  borderBottom: "1px solid #263d57"
+const customerCardStyle = {
+  background: "#10223a",
+  border: "1px solid #263d57",
+  borderRadius: "12px",
+  padding: "20px"
+};
+
+const mutedStyle = {
+  color: "#aebdce"
+};
+
+const labelStyle = {
+  display: "block",
+  marginTop: "18px",
+  marginBottom: "8px",
+  color: "#e8bd65"
+};
+
+const textareaStyle = {
+  width: "100%",
+  boxSizing: "border-box",
+  padding: "12px",
+  borderRadius: "7px",
+  border: "1px solid #40536b",
+  background: "#071426",
+  color: "#ffffff",
+  resize: "vertical"
+};
+
+const actionsStyle = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "10px",
+  marginTop: "15px"
 };
 
 const buttonStyle = {
-  padding: "11px 18px",
+  padding: "11px 16px",
   borderRadius: "7px",
   border: "none",
   background: "#d6ad59",
@@ -267,4 +403,11 @@ const rejectStyle = {
   ...buttonStyle,
   background: "#a43c46",
   color: "#ffffff"
+};
+
+const messageStyle = {
+  background: "#172f48",
+  padding: "14px",
+  borderRadius: "8px",
+  marginTop: "18px"
 };
