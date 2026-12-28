@@ -11,7 +11,7 @@ export default function CustomerDashboard() {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState(null);
   const [transactions, setTransactions] = useState([]);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     async function loadDashboard() {
@@ -30,36 +30,36 @@ export default function CustomerDashboard() {
         .single();
 
       if (profileError || !account) {
-        setMessage("Unable to load your account profile.");
+        setError("Unable to load your account profile.");
         setLoading(false);
         return;
       }
 
       if (account.role !== "customer") {
-        setMessage("This dashboard is for customer accounts only.");
+        setError("This dashboard is for customer accounts only.");
         setLoading(false);
         return;
       }
+
+      setProfile({ ...account, email: account.email || user.email });
 
       if (account.approval_status !== "approved") {
-        setMessage("Your account is awaiting administrator approval.");
-        setProfile(account);
         setLoading(false);
         return;
       }
 
-      const { data: requests, error: requestError } = await supabase
+      const { data, error: transactionError } = await supabase
         .from("transaction_requests")
         .select("id, request_type, asset, amount, status, created_at")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false });
 
-      if (requestError) {
-        setMessage("Your account loaded, but transaction history is unavailable.");
+      if (transactionError) {
+        setError("Transaction history is temporarily unavailable.");
+      } else {
+        setTransactions(data || []);
       }
 
-      setProfile(account);
-      setTransactions(requests || []);
       setLoading(false);
     }
 
@@ -72,131 +72,548 @@ export default function CustomerDashboard() {
   }
 
   if (loading) {
-    return <main style={styles.page}>Loading your account...</main>;
-  }
-
-  if (message) {
     return (
-      <main style={styles.page}>
-        <section style={styles.card}>
-          <h1>Funded Crypto Investment</h1>
-          <p>{message}</p>
-          <button style={styles.button} onClick={handleLogout}>
-            Log Out
-          </button>
-        </section>
+      <main className="loading">
+        <div className="loader" />
+        <p>Loading your account...</p>
       </main>
     );
   }
 
-  return (
-    <main style={styles.page}>
-      <header style={styles.header}>
-        <div>
+  if (error && !profile) {
+    return <main className="loading">{error}</main>;
+  }
+
+  if (!profile) {
+    return <main className="loading">Account unavailable.</main>;
+  }
+
+  if (profile.approval_status !== "approved") {
+    return (
+      <main className="loading">
+        <div className="pending-card">
+          <div className="brand-mark">FC</div>
           <h1>Funded Crypto Investment</h1>
-          <p>Customer Dashboard</p>
+          <h2>Account awaiting approval</h2>
+          <p>Your registration is being reviewed by our administrator.</p>
+          <button onClick={handleLogout}>Log Out</button>
         </div>
-        <button style={styles.button} onClick={handleLogout}>
-          Log Out
-        </button>
-      </header>
+      </main>
+    );
+  }
 
-      <section style={styles.card}>
-        <h2>Welcome, {profile?.full_name || "Customer"}</h2>
-        <p>{profile?.email}</p>
-        <p>Account status: Approved</p>
-      </section>
+  const assets = [
+    { symbol: "BTC", name: "Bitcoin", color: "#f7931a" },
+    { symbol: "ETH", name: "Ethereum", color: "#8295ff" },
+    { symbol: "USDT", name: "Tether", color: "#26a17b" },
+    { symbol: "USDC", name: "USD Coin", color: "#2775ca" },
+  ];
 
-      <h2>Supported Cryptocurrencies</h2>
+  return (
+    <div className="dashboard">
+      <aside className="sidebar">
+        <a href="#overview" className="brand">
+          <span className="brand-mark">FC</span>
+          <span>
+            <strong>FUNDED CRYPTO</strong>
+            <small>INVESTMENT</small>
+          </span>
+        </a>
 
-      <section style={styles.grid}>
-        {["BTC", "ETH", "USDT", "USDC"].map((asset) => (
-          <div style={styles.asset} key={asset}>
-            <h3>{asset}</h3>
-            <p>Available for demo account tracking</p>
+        <p className="nav-label">MENU</p>
+
+        <nav>
+          <a className="nav-link active" href="#overview">▦ Overview</a>
+          <a className="nav-link" href="#market">◈ Crypto Market</a>
+          <a className="nav-link" href="#portfolio">▤ Portfolio</a>
+          <a className="nav-link" href="#transactions">↔ Transactions</a>
+          <a className="nav-link" href="#account">⚙ Account Settings</a>
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="support-box">
+            <span>Need assistance?</span>
+            <p>Contact our support team for account-related questions.</p>
           </div>
-        ))}
-      </section>
+          <button className="logout" onClick={handleLogout}>
+            ↪ Log Out
+          </button>
+        </div>
+      </aside>
 
-      <section style={styles.card}>
-        <h2>Transaction History</h2>
-
-        {transactions.length === 0 ? (
-          <p>No transaction requests yet.</p>
-        ) : (
-          transactions.map((item) => (
-            <div style={styles.transaction} key={item.id}>
-              <strong>{item.request_type.toUpperCase()}</strong>
-              <p>{item.amount} {item.asset}</p>
-              <p>Status: {item.status}</p>
-              <small>
-                {new Date(item.created_at).toLocaleDateString()}
-              </small>
+      <main className="main">
+        <header className="topbar">
+          <div>
+            <span className="eyebrow">CUSTOMER PORTAL</span>
+            <h1>Dashboard</h1>
+          </div>
+          <div className="user-info">
+            <div className="avatar">
+              {(profile.full_name || "C").charAt(0).toUpperCase()}
             </div>
-          ))
-        )}
-      </section>
+            <div>
+              <strong>{profile.full_name || "Customer"}</strong>
+              <small>Verified account approval</small>
+            </div>
+          </div>
+        </header>
 
-      <p style={styles.notice}>
-        Demo platform: no real deposits, withdrawals, or investment
-        balances are available.
-      </p>
-    </main>
+        <section id="overview" className="welcome">
+          <div>
+            <span className="eyebrow">ACCOUNT OVERVIEW</span>
+            <h2>Welcome back, {profile.full_name || "Customer"}</h2>
+            <p>Your customer account is approved and ready to explore.</p>
+          </div>
+          <span className="status">● Approved</span>
+        </section>
+
+        {error && <p className="notice">{error}</p>}
+
+        <section className="stats">
+          <div className="stat-card">
+            <span>ACCOUNT STATUS</span>
+            <h3 className="gold-text">Approved</h3>
+            <small>Your registration is approved</small>
+          </div>
+          <div className="stat-card">
+            <span>SUPPORTED ASSETS</span>
+            <h3>04</h3>
+            <small>Digital currencies available to explore</small>
+          </div>
+          <div className="stat-card">
+            <span>TRANSACTION REQUESTS</span>
+            <h3>{transactions.length}</h3>
+            <small>Your recorded requests</small>
+          </div>
+        </section>
+
+        <section id="market" className="section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">DIGITAL ASSETS</span>
+              <h2>Supported Cryptocurrencies</h2>
+            </div>
+            <span className="muted">Market prices not connected yet</span>
+          </div>
+
+          <div className="asset-grid">
+            {assets.map((asset) => (
+              <div className="asset-card" key={asset.symbol}>
+                <div
+                  className="coin-icon"
+                  style={{ background: asset.color }}
+                >
+                  {asset.symbol.charAt(0)}
+                </div>
+                <div>
+                  <h3>{asset.name}</h3>
+                  <span>{asset.symbol}</span>
+                </div>
+                <div className="asset-status">Supported</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section id="portfolio" className="section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">PORTFOLIO</span>
+              <h2>Portfolio Overview</h2>
+            </div>
+          </div>
+
+          <div className="portfolio-card">
+            <div className="portfolio-icon">◈</div>
+            <div>
+              <h3>Portfolio tracking is not connected</h3>
+              <p>
+                Your dashboard does not currently hold or display
+                investment balances. Portfolio tracking can be added
+                when a verified data source is connected.
+              </p>
+              <span className="demo-label">DEMO ENVIRONMENT</span>
+            </div>
+          </div>
+        </section>
+
+        <section id="transactions" className="section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">ACCOUNT ACTIVITY</span>
+              <h2>Transaction History</h2>
+            </div>
+          </div>
+
+          <div className="table-card">
+            {transactions.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon">↔</div>
+                <h3>No transaction requests yet</h3>
+                <p>Your account activity will appear here.</p>
+              </div>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>TYPE</th>
+                      <th>ASSET</th>
+                      <th>AMOUNT</th>
+                      <th>STATUS</th>
+                      <th>DATE</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transactions.map((item) => (
+                      <tr key={item.id}>
+                        <td>{item.request_type.toUpperCase()}</td>
+                        <td>{item.asset}</td>
+                        <td>{item.amount}</td>
+                        <td>
+                          <span className="transaction-status">
+                            {item.status}
+                          </span>
+                        </td>
+                        <td>
+                          {new Date(item.created_at).toLocaleDateString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section id="account" className="section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">PERSONAL INFORMATION</span>
+              <h2>Account Settings</h2>
+            </div>
+          </div>
+
+          <div className="account-card">
+            <div>
+              <span>FULL NAME</span>
+              <strong>{profile.full_name || "Not provided"}</strong>
+            </div>
+            <div>
+              <span>EMAIL ADDRESS</span>
+              <strong>{profile.email || "Not available"}</strong>
+            </div>
+            <div>
+              <span>ACCOUNT TYPE</span>
+              <strong>Customer</strong>
+            </div>
+            <div>
+              <span>APPROVAL STATUS</span>
+              <strong className="gold-text">Approved</strong>
+            </div>
+          </div>
+        </section>
+
+        <footer>
+          <span>© 2026 Funded Crypto Investment</span>
+          <span>Demo platform · No real-money transactions</span>
+        </footer>
+      </main>
+
+      <style jsx>{`
+        * { box-sizing: border-box; }
+        .dashboard {
+          min-height: 100vh;
+          background: #08111f;
+          color: #edf2fa;
+          font-family: Arial, sans-serif;
+        }
+        .sidebar {
+          position: fixed;
+          inset: 0 auto 0 0;
+          width: 255px;
+          background: #0c192a;
+          border-right: 1px solid #1d3047;
+          padding: 28px 20px;
+          display: flex;
+          flex-direction: column;
+          z-index: 5;
+        }
+        .brand {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          color: white;
+          text-decoration: none;
+          font-size: 12px;
+          letter-spacing: 1px;
+        }
+        .brand strong, .brand small { display: block; }
+        .brand small {
+          color: #c9a85d;
+          margin-top: 5px;
+          font-size: 10px;
+        }
+        .brand-mark {
+          width: 42px;
+          height: 42px;
+          display: grid;
+          place-items: center;
+          background: linear-gradient(135deg, #e6c778, #a77c2e);
+          color: #101827;
+          border-radius: 12px;
+          font-weight: 900;
+          font-size: 16px;
+        }
+        .nav-label, .eyebrow {
+          color: #b89a5a;
+          font-size: 10px;
+          letter-spacing: 1.7px;
+          font-weight: bold;
+        }
+        .nav-label { margin: 50px 0 15px 10px; }
+        nav { display: grid; gap: 8px; }
+        .nav-link {
+          text-decoration: none;
+          color: #9eafc4;
+          padding: 14px 12px;
+          border-radius: 8px;
+          font-size: 13px;
+        }
+        .nav-link:hover, .nav-link.active {
+          background: #192b40;
+          color: #e4c477;
+        }
+        .sidebar-bottom { margin-top: auto; }
+        .support-box {
+          background: #13243a;
+          padding: 16px;
+          border-radius: 10px;
+          font-size: 12px;
+          color: #e5c477;
+        }
+        .support-box p { color: #9aabc0; line-height: 1.6; }
+        .logout {
+          width: 100%;
+          margin-top: 18px;
+          padding: 13px;
+          border: 1px solid #35465a;
+          border-radius: 8px;
+          background: transparent;
+          color: #d6deea;
+          cursor: pointer;
+        }
+        .main {
+          margin-left: 255px;
+          padding: 30px 38px;
+          max-width: 1600px;
+        }
+        .topbar, .section-heading, .welcome {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 18px;
+        }
+        .topbar { margin-bottom: 30px; }
+        h1 { font-size: 27px; margin: 8px 0 0; }
+        h2 { font-size: 19px; margin: 8px 0; }
+        .user-info { display: flex; align-items: center; gap: 12px; }
+        .user-info strong, .user-info small { display: block; }
+        .user-info strong { font-size: 13px; }
+        .user-info small { color: #8fa2b8; font-size: 11px; margin-top: 5px; }
+        .avatar {
+          width: 40px;
+          height: 40px;
+          display: grid;
+          place-items: center;
+          border-radius: 50%;
+          background: #263b54;
+          color: #e5c477;
+          font-weight: bold;
+        }
+        .welcome {
+          padding: 27px;
+          border: 1px solid #304158;
+          border-radius: 13px;
+          background: linear-gradient(115deg, #14263c, #101c2e);
+        }
+        .welcome h2 { font-size: 22px; }
+        .welcome p, .muted { color: #91a2b7; font-size: 12px; }
+        .status, .transaction-status {
+          color: #6fd5a0;
+          background: #143b30;
+          border-radius: 30px;
+          padding: 8px 13px;
+          font-size: 11px;
+          white-space: nowrap;
+        }
+        .stats {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 17px;
+          margin: 22px 0 35px;
+        }
+        .stat-card, .asset-card, .table-card, .account-card, .portfolio-card {
+          background: #101e30;
+          border: 1px solid #253951;
+          border-radius: 12px;
+        }
+        .stat-card { padding: 21px; }
+        .stat-card span, .account-card span {
+          color: #91a2b7;
+          font-size: 10px;
+          letter-spacing: 1px;
+        }
+        .stat-card h3 { font-size: 25px; margin: 13px 0 7px; }
+        .stat-card small { color: #8799af; font-size: 11px; }
+        .gold-text { color: #e2c273 !important; }
+        .section { margin-bottom: 35px; scroll-margin-top: 25px; }
+        .section-heading { margin-bottom: 17px; }
+        .asset-grid {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 14px;
+        }
+        .asset-card {
+          display: flex;
+          align-items: center;
+          gap: 13px;
+          padding: 18px;
+        }
+        .coin-icon {
+          width: 38px;
+          height: 38px;
+          border-radius: 50%;
+          display: grid;
+          place-items: center;
+          color: white;
+          font-weight: bold;
+        }
+        .asset-card h3 { font-size: 14px; margin: 0 0 5px; }
+        .asset-card span { color: #91a2b7; font-size: 11px; }
+        .asset-status {
+          margin-left: auto;
+          color: #e2c273;
+          font-size: 10px;
+        }
+        .portfolio-card {
+          display: flex;
+          gap: 17px;
+          align-items: flex-start;
+          padding: 24px;
+        }
+        .portfolio-icon, .empty-icon {
+          display: grid;
+          place-items: center;
+          width: 43px;
+          height: 43px;
+          background: #27364a;
+          border-radius: 10px;
+          color: #e2c273;
+          font-size: 22px;
+        }
+        .portfolio-card h3 { margin: 3px 0 9px; font-size: 15px; }
+        .portfolio-card p { color: #91a2b7; font-size: 12px; line-height: 1.7; }
+        .demo-label {
+          display: inline-block;
+          color: #e2c273;
+          font-size: 9px;
+          letter-spacing: 1px;
+          margin-top: 7px;
+        }
+        .table-card { overflow: hidden; }
+        .empty-state { text-align: center; padding: 35px 15px; }
+        .empty-icon { margin: 0 auto 13px; }
+        .empty-state h3 { font-size: 14px; }
+        .empty-state p { color: #91a2b7; font-size: 12px; }
+        .table-scroll { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; min-width: 570px; }
+        th, td {
+          padding: 16px;
+          text-align: left;
+          border-bottom: 1px solid #26384d;
+          font-size: 11px;
+        }
+        th { color: #91a2b7; font-size: 9px; }
+        .transaction-status { padding: 5px 9px; }
+        .account-card {
+          padding: 22px;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 25px;
+        }
+        .account-card strong { display: block; margin-top: 8px; font-size: 13px; }
+        footer {
+          border-top: 1px solid #253951;
+          padding: 22px 0;
+          display: flex;
+          justify-content: space-between;
+          gap: 15px;
+          color: #8193a9;
+          font-size: 10px;
+        }
+        .notice { color: #e2c273; font-size: 12px; }
+        .loading {
+          min-height: 100vh;
+          display: grid;
+          place-content: center;
+          text-align: center;
+          gap: 15px;
+          background: #08111f;
+          color: #e2c273;
+          font-family: Arial, sans-serif;
+          padding: 20px;
+        }
+        .loader {
+          width: 30px;
+          height: 30px;
+          border: 3px solid #35465a;
+          border-top-color: #e2c273;
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+          margin: auto;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .pending-card {
+          max-width: 430px;
+          padding: 35px;
+          border: 1px solid #35465a;
+          border-radius: 14px;
+          background: #101e30;
+        }
+        .pending-card .brand-mark { margin: 0 auto 20px; }
+        .pending-card button {
+          padding: 12px 22px;
+          background: #d6b467;
+          border: 0;
+          border-radius: 7px;
+          cursor: pointer;
+        }
+        @media (max-width: 900px) {
+          .sidebar { width: 205px; padding: 22px 14px; }
+          .main { margin-left: 205px; padding: 25px 20px; }
+          .stats { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 650px) {
+          .sidebar {
+            position: static;
+            width: 100%;
+            padding: 15px;
+          }
+          .nav-label { margin-top: 20px; }
+          nav { grid-template-columns: repeat(2, 1fr); }
+          .sidebar-bottom { margin-top: 15px; }
+          .support-box { display: none; }
+          .main { margin-left: 0; padding: 22px 15px; }
+          .topbar, .welcome, .section-heading { align-items: flex-start; }
+          .welcome { flex-direction: column; }
+          .asset-grid, .account-card { grid-template-columns: 1fr; }
+          .asset-status { font-size: 9px; }
+          footer { flex-direction: column; }
+          .user-info small { display: none; }
+        }
+      `}</style>
+    </div>
   );
 }
-
-const styles = {
-  page: {
-    minHeight: "100vh",
-    background: "#07111f",
-    color: "#ffffff",
-    padding: "30px 20px",
-    fontFamily: "Arial, sans-serif",
-  },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: "15px",
-    marginBottom: "30px",
-  },
-  card: {
-    background: "#111f33",
-    padding: "24px",
-    borderRadius: "14px",
-    marginBottom: "25px",
-    border: "1px solid #263b56",
-  },
-  grid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-    gap: "15px",
-    marginBottom: "25px",
-  },
-  asset: {
-    background: "#111f33",
-    padding: "20px",
-    borderRadius: "12px",
-    border: "1px solid #263b56",
-  },
-  transaction: {
-    padding: "14px 0",
-    borderBottom: "1px solid #263b56",
-  },
-  button: {
-    background: "#d6ad55",
-    color: "#07111f",
-    padding: "12px 20px",
-    border: "none",
-    borderRadius: "7px",
-    cursor: "pointer",
-    fontWeight: "bold",
-  },
-  notice: {
-    color: "#aab8ca",
-    fontSize: "13px",
-    marginTop: "25px",
-  },
-};
-
