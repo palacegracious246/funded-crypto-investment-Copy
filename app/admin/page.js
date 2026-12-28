@@ -6,8 +6,14 @@ import { supabase } from "../../lib/supabase";
 
 export default function AdminDashboard() {
   const [customers, setCustomers] = useState([]);
+  const [requests, setRequests] = useState([]);
+
   const [loading, setLoading] = useState(true);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+
   const [message, setMessage] = useState("");
+  const [requestError, setRequestError] = useState("");
+
   const [updating, setUpdating] = useState("");
   const [reasons, setReasons] = useState({});
 
@@ -53,6 +59,46 @@ export default function AdminDashboard() {
     }
   }
 
+  async function loadTransactionRequests() {
+    setRequestsLoading(true);
+    setRequestError("");
+
+    try {
+      const token = await getToken();
+
+      const response = await fetch(
+        "/api/admin/transaction-requests",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`
+          },
+          cache: "no-store"
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Unable to load transaction requests."
+        );
+      }
+
+      setRequests(result.requests || []);
+    } catch (error) {
+      setRequestError(error.message);
+    } finally {
+      setRequestsLoading(false);
+    }
+  }
+
+  async function refreshDashboard() {
+    await Promise.all([
+      loadCustomers(),
+      loadTransactionRequests()
+    ]);
+  }
+
   async function performAction(customer, payload, successMessage) {
     const key = `${customer.id}-${payload.action || payload.approval_status}`;
 
@@ -81,6 +127,7 @@ export default function AdminDashboard() {
       }
 
       setMessage(successMessage);
+
       setReasons((previous) => ({
         ...previous,
         [customer.id]: ""
@@ -132,7 +179,7 @@ export default function AdminDashboard() {
   }
 
   useEffect(() => {
-    loadCustomers();
+    refreshDashboard();
   }, []);
 
   const pending = customers.filter(
@@ -151,6 +198,18 @@ export default function AdminDashboard() {
     (customer) => customer.withdrawals_on_hold
   ).length;
 
+  const depositRequests = requests.filter(
+    (request) => request.request_type === "deposit"
+  ).length;
+
+  const withdrawalRequests = requests.filter(
+    (request) => request.request_type === "withdrawal"
+  ).length;
+
+  const pendingRequests = requests.filter(
+    (request) => request.status?.toLowerCase() === "pending"
+  ).length;
+
   return (
     <main style={pageStyle}>
       <div style={containerStyle}>
@@ -158,7 +217,7 @@ export default function AdminDashboard() {
           Administrator Dashboard
         </h1>
 
-        <p style={{ color: "#aebdce" }}>
+        <p style={mutedStyle}>
           Funded Crypto Investment — Customer Management
         </p>
 
@@ -171,11 +230,13 @@ export default function AdminDashboard() {
         </div>
 
         <button
-          onClick={loadCustomers}
-          disabled={loading}
+          onClick={refreshDashboard}
+          disabled={loading || requestsLoading}
           style={buttonStyle}
         >
-          {loading ? "Refreshing..." : "Refresh Customers"}
+          {loading || requestsLoading
+            ? "Refreshing..."
+            : "Refresh Dashboard"}
         </button>
 
         {message && (
@@ -307,6 +368,124 @@ export default function AdminDashboard() {
             })}
           </div>
         )}
+
+        <section style={transactionSectionStyle}>
+          <h2 style={{ color: "#e8bd65" }}>
+            Transaction Requests
+          </h2>
+
+          <p style={mutedStyle}>
+            Administrator transaction-request overview.
+          </p>
+
+          <div style={statsStyle}>
+            <StatCard
+              label="Requests Loaded"
+              value={requests.length}
+            />
+            <StatCard
+              label="Deposit Requests"
+              value={depositRequests}
+            />
+            <StatCard
+              label="Withdrawal Requests"
+              value={withdrawalRequests}
+            />
+            <StatCard
+              label="Pending Requests"
+              value={pendingRequests}
+            />
+          </div>
+
+          <button
+            onClick={loadTransactionRequests}
+            disabled={requestsLoading}
+            style={buttonStyle}
+          >
+            {requestsLoading ? "Loading..." : "Refresh Requests"}
+          </button>
+
+          {requestError && (
+            <p style={errorMessageStyle}>
+              {requestError}
+            </p>
+          )}
+
+          {requestsLoading ? (
+            <p>Loading transaction requests...</p>
+          ) : requests.length === 0 ? (
+            <p style={mutedStyle}>
+              No transaction requests are currently available.
+            </p>
+          ) : (
+            <div style={{ display: "grid", gap: "16px", marginTop: "20px" }}>
+              {requests.map((request) => {
+                const customer = request.customer;
+                const isDeposit = request.request_type === "deposit";
+
+                return (
+                  <article
+                    key={request.id}
+                    style={requestCardStyle}
+                  >
+                    <div style={requestHeaderStyle}>
+                      <h3 style={{ color: "#e8bd65", margin: 0 }}>
+                        {isDeposit ? "Deposit Request" : "Withdrawal Request"}
+                      </h3>
+
+                      <span style={statusStyle}>
+                        {request.status || "Unknown"}
+                      </span>
+                    </div>
+
+                    <p>
+                      <strong>Customer:</strong>{" "}
+                      {customer?.full_name || "Customer"}
+                    </p>
+
+                    <p style={mutedStyle}>
+                      {customer?.email || "Email unavailable"}
+                    </p>
+
+                    <p>
+                      <strong>Asset:</strong> {request.asset}
+                    </p>
+
+                    <p>
+                      <strong>Requested amount:</strong>{" "}
+                      {String(request.amount)} {request.asset}
+                    </p>
+
+                    <p>
+                      <strong>Request ID:</strong>
+                    </p>
+
+                    <p style={requestIdStyle}>
+                      {request.id}
+                    </p>
+
+                    <p>
+                      <strong>Submitted:</strong>{" "}
+                      {request.created_at
+                        ? new Date(request.created_at).toLocaleString()
+                        : "Date unavailable"}
+                    </p>
+
+                    <p style={mutedStyle}>
+                      This is a transaction request record, not proof of
+                      a completed blockchain transaction.
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          <p style={noticeStyle}>
+            Request review only. No customer funds are credited, debited,
+            or transferred from this dashboard.
+          </p>
+        </section>
       </div>
     </main>
   );
@@ -352,6 +531,52 @@ const customerCardStyle = {
   border: "1px solid #263d57",
   borderRadius: "12px",
   padding: "20px"
+};
+
+const transactionSectionStyle = {
+  marginTop: "45px",
+  paddingTop: "25px",
+  borderTop: "1px solid #263d57"
+};
+
+const requestCardStyle = {
+  background: "#10223a",
+  border: "1px solid #263d57",
+  borderRadius: "12px",
+  padding: "20px",
+  overflowWrap: "anywhere"
+};
+
+const requestHeaderStyle = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  marginBottom: "15px"
+};
+
+const statusStyle = {
+  background: "#263d57",
+  color: "#e8bd65",
+  padding: "7px 12px",
+  borderRadius: "20px",
+  fontSize: "13px",
+  textTransform: "uppercase"
+};
+
+const requestIdStyle = {
+  color: "#aebdce",
+  fontSize: "12px",
+  overflowWrap: "anywhere"
+};
+
+const noticeStyle = {
+  marginTop: "25px",
+  padding: "14px",
+  background: "#172f48",
+  borderRadius: "8px",
+  color: "#e8bd65"
 };
 
 const mutedStyle = {
@@ -407,6 +632,14 @@ const rejectStyle = {
 
 const messageStyle = {
   background: "#172f48",
+  padding: "14px",
+  borderRadius: "8px",
+  marginTop: "18px"
+};
+
+const errorMessageStyle = {
+  background: "#49232b",
+  color: "#ffb4b4",
   padding: "14px",
   borderRadius: "8px",
   marginTop: "18px"
