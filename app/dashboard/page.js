@@ -18,13 +18,18 @@ export default function CustomerDashboard() {
   const [balanceLoading, setBalanceLoading] = useState(true);
   const [balanceError, setBalanceError] = useState("");
 
+  // Customer deposit-address records
+  const [depositAddresses, setDepositAddresses] = useState([]);
+  const [addressLoading, setAddressLoading] = useState(true);
+  const [addressError, setAddressError] = useState("");
+
   // Live market data
   const [marketPrices, setMarketPrices] = useState(null);
   const [marketLoading, setMarketLoading] = useState(true);
   const [marketError, setMarketError] = useState("");
   const [marketUpdatedAt, setMarketUpdatedAt] = useState(null);
 
-  // Load customer account and protected accounting records
+  // Load customer account and protected records
   useEffect(() => {
     let active = true;
 
@@ -71,7 +76,6 @@ export default function CustomerDashboard() {
           return;
         }
 
-        // Get the current authenticated session
         const {
           data: { session },
         } = await supabase.auth.getSession();
@@ -79,8 +83,10 @@ export default function CustomerDashboard() {
         if (!session?.access_token) {
           setBalanceError("Please sign in again.");
           setBalanceLoading(false);
+          setAddressError("Please sign in again.");
+          setAddressLoading(false);
         } else {
-          // Retrieve balances from protected server API
+          // Protected accounting records
           try {
             const balanceResponse = await fetch(
               "/api/accounting/balances",
@@ -115,9 +121,40 @@ export default function CustomerDashboard() {
               setBalanceLoading(false);
             }
           }
+
+          // Customer-specific deposit-address records
+          try {
+            const { data: addressData, error: addressQueryError } =
+              await supabase
+                .from("customer_deposit_addresses")
+                .select(
+                  "id, asset, network, address, provider_name, status, created_at"
+                )
+                .eq("user_id", user.id)
+                .order("created_at", { ascending: false });
+
+            if (addressQueryError) {
+              throw addressQueryError;
+            }
+
+            if (!active) return;
+
+            setDepositAddresses(addressData || []);
+            setAddressError("");
+          } catch {
+            if (active) {
+              setAddressError(
+                "Your deposit-address information is temporarily unavailable."
+              );
+            }
+          } finally {
+            if (active) {
+              setAddressLoading(false);
+            }
+          }
         }
 
-        // Load customer transaction request history
+        // Customer transaction request history
         const { data, error: transactionError } =
           await supabase
             .from("transaction_requests")
@@ -279,15 +316,23 @@ export default function CustomerDashboard() {
           <a className="nav-link active" href="#overview">
             ▦ Overview
           </a>
+
           <a className="nav-link" href="#market">
             ◈ Crypto Market
           </a>
+
           <a className="nav-link" href="#portfolio">
             ▤ Portfolio
           </a>
+
+          <a className="nav-link" href="#deposit-addresses">
+            ◈ Deposit Addresses
+          </a>
+
           <a className="nav-link" href="#transactions">
             ↔ Transactions
           </a>
+
           <a className="nav-link" href="#account">
             ⚙ Account Settings
           </a>
@@ -320,6 +365,7 @@ export default function CustomerDashboard() {
                 .charAt(0)
                 .toUpperCase()}
             </div>
+
             <div>
               <strong>{profile.full_name || "Customer"}</strong>
               <small>Verified account approval</small>
@@ -364,12 +410,14 @@ export default function CustomerDashboard() {
         </section>
 
         {/* LIVE CRYPTO MARKET */}
+
         <section id="market" className="section">
           <div className="section-heading">
             <div>
               <span className="eyebrow">DIGITAL ASSETS</span>
               <h2>Supported Cryptocurrencies</h2>
             </div>
+
             <span className="muted">60-second refresh</span>
           </div>
 
@@ -434,12 +482,14 @@ export default function CustomerDashboard() {
         </section>
 
         {/* PROTECTED ACCOUNTING RECORDS */}
+
         <section id="portfolio" className="section">
           <div className="section-heading">
             <div>
               <span className="eyebrow">ACCOUNTING RECORDS</span>
               <h2>Portfolio Overview</h2>
             </div>
+
             <span className="demo-label">DEMO ACCOUNTING</span>
           </div>
 
@@ -474,6 +524,7 @@ export default function CustomerDashboard() {
                 balances.map((item) => (
                   <div className="balance-row" key={item.asset}>
                     <strong>{item.asset}</strong>
+
                     <strong>
                       {Number(item.calculated_balance).toFixed(8)}
                     </strong>
@@ -487,7 +538,98 @@ export default function CustomerDashboard() {
           </div>
         </section>
 
+        {/* CUSTOMER DEPOSIT ADDRESS INFORMATION */}
+
+        <section id="deposit-addresses" className="section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">ACCOUNT INFORMATION</span>
+              <h2>Deposit Address Information</h2>
+            </div>
+
+            <span className="demo-label">READ-ONLY</span>
+          </div>
+
+          <div className="table-card deposit-card">
+            <p className="deposit-description">
+              This section displays address records associated
+              with your customer account. An address record does
+              not confirm receipt of cryptocurrency.
+            </p>
+
+            <p className="demo-label">
+              ADDRESS GENERATION AND REAL-MONEY DEPOSITS DISABLED
+            </p>
+
+            {addressLoading && (
+              <p>Loading your deposit-address information...</p>
+            )}
+
+            {addressError && (
+              <p className="market-error">{addressError}</p>
+            )}
+
+            {!addressLoading &&
+              !addressError &&
+              depositAddresses.length === 0 && (
+                <div className="empty-state">
+                  <div className="empty-icon">◈</div>
+
+                  <h3>No deposit addresses assigned</h3>
+
+                  <p>
+                    There are currently no deposit-address records
+                    associated with your account.
+                  </p>
+                </div>
+              )}
+
+            {!addressLoading &&
+              !addressError &&
+              depositAddresses.map((item) => (
+                <div className="deposit-record" key={item.id}>
+                  <div className="deposit-record-heading">
+                    <h3>
+                      {item.asset} — {item.network}
+                    </h3>
+
+                    <span className="transaction-status">
+                      {item.status || "Unknown"}
+                    </span>
+                  </div>
+
+                  <p className="deposit-label">
+                    Deposit address
+                  </p>
+
+                  <div className="deposit-address">
+                    {item.address || "No address assigned"}
+                  </div>
+
+                  <p className="deposit-detail">
+                    <strong>Provider:</strong>{" "}
+                    {item.provider_name || "Not assigned"}
+                  </p>
+
+                  <p className="deposit-detail">
+                    <strong>Created:</strong>{" "}
+                    {item.created_at
+                      ? new Date(item.created_at).toLocaleString()
+                      : "Unavailable"}
+                  </p>
+                </div>
+              ))}
+
+            <p className="deposit-notice">
+              Address information is read-only. No payment
+              verification, wallet generation, or customer
+              balance crediting takes place here.
+            </p>
+          </div>
+        </section>
+
         {/* TRANSACTION HISTORY */}
+
         <section id="transactions" className="section">
           <div className="section-heading">
             <div>
@@ -500,7 +642,9 @@ export default function CustomerDashboard() {
             {transactions.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-icon">↔</div>
+
                 <h3>No transaction requests yet</h3>
+
                 <p>Your account activity will appear here.</p>
               </div>
             ) : (
@@ -522,11 +666,13 @@ export default function CustomerDashboard() {
                         <td>{item.request_type.toUpperCase()}</td>
                         <td>{item.asset}</td>
                         <td>{item.amount}</td>
+
                         <td>
                           <span className="transaction-status">
                             {item.status}
                           </span>
                         </td>
+
                         <td>
                           {new Date(
                             item.created_at
@@ -542,6 +688,7 @@ export default function CustomerDashboard() {
         </section>
 
         {/* ACCOUNT SETTINGS */}
+
         <section id="account" className="section">
           <div className="section-heading">
             <div>
@@ -966,6 +1113,67 @@ export default function CustomerDashboard() {
           font-size: 13px;
         }
 
+        .deposit-card {
+          padding: 22px;
+        }
+
+        .deposit-description {
+          color: #91a2b7;
+          font-size: 12px;
+          line-height: 1.7;
+        }
+
+        .deposit-record {
+          border-top: 1px solid #26384d;
+          padding: 18px 0;
+          overflow-wrap: anywhere;
+        }
+
+        .deposit-record-heading {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+        }
+
+        .deposit-record-heading h3 {
+          color: #e2c273;
+          font-size: 15px;
+        }
+
+        .deposit-label {
+          color: #91a2b7;
+          font-size: 12px;
+          margin-top: 20px;
+        }
+
+        .deposit-address {
+          background: #08111f;
+          border-radius: 8px;
+          padding: 13px;
+          font-size: 12px;
+          line-height: 1.7;
+          overflow-wrap: anywhere;
+          color: #edf2fa;
+        }
+
+        .deposit-detail {
+          color: #91a2b7;
+          font-size: 11px;
+          margin-top: 13px;
+        }
+
+        .deposit-notice {
+          margin-top: 20px;
+          padding: 14px;
+          border-radius: 8px;
+          background: #172b40;
+          color: #e2c273;
+          font-size: 11px;
+          line-height: 1.7;
+        }
+
         .table-card {
           overflow: hidden;
         }
@@ -986,6 +1194,7 @@ export default function CustomerDashboard() {
         .empty-state p {
           color: #91a2b7;
           font-size: 12px;
+          line-height: 1.7;
         }
 
         .table-scroll {
