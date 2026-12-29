@@ -48,7 +48,7 @@ export default function CustomerDashboard() {
         const { data: account, error: profileError } =
           await supabase
             .from("profiles")
-            .select("full_name, email, role, approval_status")
+            .select("full_name, email, role, approval_status, account_frozen")
             .eq("id", user.id)
             .single();
 
@@ -261,6 +261,23 @@ export default function CustomerDashboard() {
 
   if (!profile) {
     return <main className="loading">Account unavailable.</main>;
+  }
+
+  if (profile.account_frozen) {
+    return (
+      <main className="loading">
+        <div className="pending-card">
+          <div className="brand-mark">FC</div>
+          <h1>Funded Crypto Investment</h1>
+          <h2>Account access restricted</h2>
+          <p>
+            Access to this customer account is currently restricted.
+            Please contact support for assistance.
+          </p>
+          <button onClick={handleLogout}>Log Out</button>
+        </div>
+      </main>
+    );
   }
 
   if (profile.approval_status !== "approved") {
