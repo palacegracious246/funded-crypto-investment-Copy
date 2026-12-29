@@ -51,7 +51,7 @@ export default function LoginPage() {
         const { data: profile, error: profileError } =
           await supabase
             .from("profiles")
-            .select("role, approval_status")
+            .select("role, approval_status, account_frozen")
             .eq("id", data.user.id)
             .single();
 
@@ -64,6 +64,12 @@ export default function LoginPage() {
         if (profile.approval_status !== "approved") {
           await supabase.auth.signOut();
           setMessage("Your account is awaiting administrator approval.");
+          return;
+        }
+
+        if (profile.role === "customer" && profile.account_frozen) {
+          await supabase.auth.signOut();
+          setMessage("Access to this account is currently restricted. Please contact support.");
           return;
         }
 
