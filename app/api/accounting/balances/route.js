@@ -66,7 +66,7 @@ export async function GET(request) {
     const { data: profile, error: profileError } =
       await adminClient
         .from("profiles")
-        .select("role, approval_status")
+        .select("role, approval_status, account_frozen")
         .eq("id", user.id)
         .single();
 
@@ -74,7 +74,8 @@ export async function GET(request) {
       profileError ||
       !profile ||
       profile.role !== "customer" ||
-      profile.approval_status !== "approved"
+      profile.approval_status !== "approved" ||
+      profile.account_frozen
     ) {
       return Response.json(
         { error: "Approved customer access required." },
