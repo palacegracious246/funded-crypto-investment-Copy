@@ -559,7 +559,9 @@ export default function AdminDashboard() {
             {customers.map((customer) => {
               const isFrozen = Boolean(customer.account_frozen);
               const held = Boolean(customer.withdrawals_on_hold);
-              const busy = updating.startsWith(customer.id);
+
+              // Match the complete customer ID and separator.
+              const busy = updating.startsWith(`${customer.id}-`);
 
               return (
                 <section key={customer.id} style={customerCardStyle}>
