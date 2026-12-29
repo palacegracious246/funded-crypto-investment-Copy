@@ -2,6 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 export async function GET(request) {
   try {
@@ -25,7 +26,14 @@ export async function GET(request) {
       );
     }
 
-    const token = authorization.slice(7);
+    const token = authorization.slice(7).trim();
+
+    if (!token) {
+      return Response.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      );
+    }
 
     const authClient = createClient(supabaseUrl, anonKey, {
       auth: {
@@ -41,7 +49,7 @@ export async function GET(request) {
       },
     });
 
-    // Verify the customer's access token.
+    // Verify the customer's login session.
     const { data: authData, error: authError } =
       await authClient.auth.getUser(token);
 
@@ -54,7 +62,7 @@ export async function GET(request) {
 
     const user = authData.user;
 
-    // Confirm that the account is an approved customer.
+    // Confirm that the account belongs to an approved customer.
     const { data: profile, error: profileError } =
       await adminClient
         .from("profiles")
@@ -62,14 +70,9 @@ export async function GET(request) {
         .eq("id", user.id)
         .single();
 
-    if (profileError || !profile) {
-      return Response.json(
-        { error: "Customer profile not found." },
-        { status: 403 }
-      );
-    }
-
     if (
+      profileError ||
+      !profile ||
       profile.role !== "customer" ||
       profile.approval_status !== "approved"
     ) {
@@ -79,7 +82,7 @@ export async function GET(request) {
       );
     }
 
-    // Confirm that all restricted operations remain disabled.
+    // Verify that all restricted operations remain disabled.
     const { data: controls, error: controlsError } =
       await adminClient
         .from("platform_controls")
@@ -103,12 +106,15 @@ export async function GET(request) {
       controls.real_money_enabled
     ) {
       return Response.json(
-        { error: "Accounting access is disabled by platform safety controls." },
+        {
+          error:
+            "Accounting access is disabled by platform safety controls.",
+        },
         { status: 503 }
       );
     }
 
-    // Read only this customer's server-calculated accounting balances.
+    // Read only this customer's server-calculated accounting records.
     const { data: balances, error: balanceError } =
       await adminClient
         .from("ledger_account_balances")
@@ -122,18 +128,30 @@ export async function GET(request) {
       );
     }
 
-    return Response.json({
-      success: true,
-      accountType: "real_accounting",
-      realMoneyEnabled: true,
-      tradingEnabled: true,
-      poolingEnabled: true,
-      browserBalanceEditingEnabled: true,
-      balances: balances || [],
-    });
-  } catch {
     return Response.json(
-      { approved },
+      {
+        success: true,
+        accountType: "demo_accounting",
+        realMoneyEnabled: false,
+        tradingEnabled: false,
+        poolingEnabled: false,
+        browserBalanceEditingEnabled: false,
+        balances: balances || [],
+        notice:
+          "Demo accounting records only. These values do not represent real cryptocurrency holdings.",
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  } catch (error) {
+    console.error("Accounting balances API error:", error);
+
+    return Response.json(
+      { error: "Unable to load accounting records." },
+      { status: 500 }
     );
   }
 }
