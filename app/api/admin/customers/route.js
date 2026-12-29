@@ -4,7 +4,10 @@ import { createClient } from "@supabase/supabase-js";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-function getClients() {
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function getClients(token) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -27,7 +30,19 @@ function getClients() {
     }
   });
 
-  return { authClient, adminClient };
+  const userClient = createClient(url, anonKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false
+    },
+    global: {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    }
+  });
+
+  return { authClient, adminClient, userClient };
 }
 
 async function authorizeAdmin(request) {
@@ -40,7 +55,8 @@ async function authorizeAdmin(request) {
     return { error: "Authentication required.", status: 401 };
   }
 
-  const { authClient, adminClient } = getClients();
+  const { authClient, adminClient, userClient } =
+    getClients(token);
 
   const { data: authData, error: authError } =
     await authClient.auth.getUser(token);
@@ -65,6 +81,7 @@ async function authorizeAdmin(request) {
 
   return {
     adminClient,
+    userClient,
     adminId: authData.user.id
   };
 }
@@ -88,13 +105,21 @@ export async function GET(request) {
       .eq("role", "customer")
       .order("created_at", { ascending: false });
 
-    if (error) throw error;
+    if (error) {
+      throw error;
+    }
 
     return Response.json(
       { customers: data || [] },
-      { headers: { "Cache-Control": "no-store" } }
+      {
+        headers: {
+          "Cache-Control": "no-store"
+        }
+      }
     );
-  } catch {
+  } catch (error) {
+    console.error("Admin customers GET error:", error);
+
     return Response.json(
       { error: "Unable to load customers." },
       { status: 500 }
@@ -128,7 +153,7 @@ export async function PATCH(request) {
 
     if (
       typeof id !== "string" ||
-      id.length > 100
+      !UUID_PATTERN.test(id)
     ) {
       return Response.json(
         { error: "Invalid customer ID." },
@@ -143,38 +168,41 @@ export async function PATCH(request) {
       "release_withdrawals"
     ];
 
-    let update = {};
     let auditAction = "";
-    let auditReason =
-      typeof reason === "string" ? reason.trim().slice(0, 500) : "";
 
-    if (action === "freeze_account") {
-      update = { account_frozen: true };
-      auditAction = "freeze_account";
-    } else if (action === "unfreeze_account") {
-      update = { account_frozen: false };
-      auditAction = "unfreeze_account";
-    } else if (action === "hold_withdrawals") {
-      update = { withdrawals_on_hold: true };
-      auditAction = "hold_withdrawals";
-    } else if (action === "release_withdrawals") {
-      update = { withdrawals_on_hold: false };
-      auditAction = "release_withdrawals";
+    if (allowedActions.includes(action)) {
+      auditAction = action;
     } else if (
       !action &&
-      ["approved", "rejected"].includes(approval_status)
+      approval_status === "approved"
     ) {
-      update = { approval_status };
-      auditAction = `approval_${approval_status}`;
-
-      if (!auditReason) {
-        auditReason = "Administrator updated customer approval.";
-      }
+      auditAction = "approval_approved";
+    } else if (
+      !action &&
+      approval_status === "rejected"
+    ) {
+      auditAction = "approval_rejected";
     } else {
       return Response.json(
         { error: "Invalid administrator action." },
         { status: 400 }
       );
+    }
+
+    let auditReason = "";
+
+    if (reason !== undefined && reason !== null) {
+      if (
+        typeof reason !== "string" ||
+        reason.length > 500
+      ) {
+        return Response.json(
+          { error: "Reason must be 500 characters or fewer." },
+          { status: 400 }
+        );
+      }
+
+      auditReason = reason.trim();
     }
 
     if (
@@ -187,69 +215,58 @@ export async function PATCH(request) {
       );
     }
 
-    const { data: existing, error: lookupError } =
-      await access.adminClient
-        .from("profiles")
-        .select(
-          "id, email, full_name, approval_status, account_frozen, withdrawals_on_hold"
-        )
-        .eq("id", id)
-        .eq("role", "customer")
-        .maybeSingle();
-
-    if (lookupError) throw lookupError;
-
-    if (!existing) {
-      return Response.json(
-        { error: "Customer not found." },
-        { status: 404 }
-      );
+    if (
+      !auditReason &&
+      auditAction.startsWith("approval_")
+    ) {
+      auditReason =
+        "Administrator updated customer approval.";
     }
 
-    const oldValue = {};
-    const newValue = {};
+    // Execute the protected database function using
+    // the authenticated administrator's own session.
+    const { data, error } = await access.userClient.rpc(
+      "admin_update_customer_and_audit",
+      {
+        p_target_user_id: id,
+        p_action: auditAction,
+        p_reason: auditReason
+      }
+    );
 
-    for (const key of Object.keys(update)) {
-      oldValue[key] = existing[key];
-      newValue[key] = update[key];
-    }
+    if (error) {
+      console.error("Customer update RPC error:", error);
 
-    const { data: customer, error: updateError } =
-      await access.adminClient
-        .from("profiles")
-        .update(update)
-        .eq("id", id)
-        .eq("role", "customer")
-        .select(
-          "id, email, full_name, approval_status, account_frozen, withdrawals_on_hold"
-        )
-        .maybeSingle();
+      const message = error.message || "";
 
-    if (updateError) throw updateError;
+      if (message.includes("Administrator access denied")) {
+        return Response.json(
+          { error: "Administrator access denied." },
+          { status: 403 }
+        );
+      }
 
-    if (!customer) {
-      return Response.json(
-        { error: "Customer update could not be completed." },
-        { status: 409 }
-      );
-    }
+      if (message.includes("Customer not found")) {
+        return Response.json(
+          { error: "Customer not found." },
+          { status: 404 }
+        );
+      }
 
-    const { error: auditError } = await access.adminClient
-      .from("admin_audit_logs")
-      .insert({
-        actor_id: access.adminId,
-        target_user_id: id,
-        action: auditAction,
-        old_value: oldValue,
-        new_value: newValue,
-        reason: auditReason
-      });
+      if (
+        message.includes("Invalid administrator action") ||
+        message.includes("reason is required")
+      ) {
+        return Response.json(
+          { error: "Invalid action or missing reason." },
+          { status: 400 }
+        );
+      }
 
-    if (auditError) {
       return Response.json(
         {
-          error: "Customer was updated, but the audit record could not be saved. Please investigate before continuing.",
-          customer
+          error:
+            "Customer update and audit operation failed. No partial update should have been saved."
         },
         { status: 500 }
       );
@@ -257,9 +274,12 @@ export async function PATCH(request) {
 
     return Response.json({
       success: true,
-      customer
+      message: "Customer updated and audit record saved.",
+      customer: data?.customer || null
     });
-  } catch {
+  } catch (error) {
+    console.error("Admin customers PATCH error:", error);
+
     return Response.json(
       { error: "Unable to complete administrator action." },
       { status: 500 }
