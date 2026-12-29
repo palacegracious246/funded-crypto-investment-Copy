@@ -19,7 +19,7 @@ export default function Home() {
           <a href="#about">About</a>
           <a href="#account">Account</a>
         </div>
-        <a className="nav-button" href="#account">Get Started</a>
+        <a className="nav-button" href="/login">Get Started</a>
       </nav>
 
       <section className="hero">
@@ -32,7 +32,7 @@ export default function Home() {
             and manage your account through one simple interface.
           </p>
           <div className="hero-actions">
-            <a className="primary-button" href="#account">Create Account</a>
+            <a className="primary-button" href="/login">Create Account</a>
             <a className="secondary-button" href="#markets">Explore Assets</a>
           </div>
           <p className="small-note">
@@ -99,8 +99,8 @@ export default function Home() {
       <section className="account-section" id="account">
         <div className="eyebrow">ACCOUNT ACCESS</div>
         <h2>Your account experience starts here.</h2>
-        <p>Registration and secure account access will be added in the next development stage.</p>
-        <span className="coming-soon">ACCOUNT PORTAL COMING SOON</span>
+        <p>Sign in to your account or create a new customer account. New customer registrations require administrator approval.</p>
+        <span className="coming-soon">LOGIN &amp; REGISTRATION AVAILABLE</span>
       </section>
 
       <footer>
