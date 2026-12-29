@@ -178,6 +178,17 @@ export default function LoginPage() {
           </p>
         )}
 
+        {mode === "login" && (
+          <p style={{ textAlign: "center", marginTop: "14px" }}>
+            <a
+              href="/forgot-password"
+              style={{ color: "#e8bd65", textDecoration: "none" }}
+            >
+              Forgot your password?
+            </a>
+          </p>
+        )}
+
         <p style={{ textAlign: "center", marginTop: "22px" }}>
           {mode === "signup"
             ? "Already have an account?"
