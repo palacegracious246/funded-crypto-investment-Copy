@@ -23,24 +23,43 @@ export default function PrivateTestLab() {
   useEffect(() => {
     let active = true;
     async function checkAdmin() {
-      const { data: { user }, error: authError } = await supabase.auth.getUser();
-      if (authError || !user) {
-        router.replace("/login");
-        return;
+      try {
+        const authResult = await Promise.race([
+          supabase.auth.getUser(),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("Administrator sign-in check timed out. Check the Preview deployment's Supabase environment variables and network access.")), 15000)
+          )
+        ]);
+        const { data: { user }, error: authError } = authResult;
+        if (authError) throw authError;
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
+
+        const profileResult = await Promise.race([
+          supabase
+            .from("profiles")
+            .select("role, approval_status")
+            .eq("id", user.id)
+            .maybeSingle(),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("Administrator profile check timed out. Please try again.")), 15000)
+          )
+        ]);
+        const { data: profile, error: profileError } = profileResult;
+        if (profileError) throw profileError;
+        if (!active) return;
+        if (profile?.role !== "admin" || profile?.approval_status !== "approved") {
+          setError("Administrator access is required. Your profile must have role=admin and approval_status=approved.");
+          return;
+        }
+        setAuthorized(true);
+      } catch (checkError) {
+        if (active) setError(checkError?.message || "Unable to verify administrator access.");
+      } finally {
+        if (active) setChecking(false);
       }
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role, approval_status")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (!active) return;
-      if (profileError || profile?.role !== "admin" || profile?.approval_status !== "approved") {
-        setError("Administrator access is required.");
-        setChecking(false);
-        return;
-      }
-      setAuthorized(true);
-      setChecking(false);
     }
     checkAdmin();
     return () => { active = false; };
