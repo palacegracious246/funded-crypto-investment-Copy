@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  poweredByHeader: false,
   async headers() {
     return [
       {
@@ -12,6 +13,14 @@ const nextConfig = {
           {
             key: "X-Frame-Options",
             value: "DENY"
+          },
+          {
+            key: "X-DNS-Prefetch-Control",
+            value: "off"
+          },
+          {
+            key: "X-Permitted-Cross-Domain-Policies",
+            value: "none"
           },
           {
             key: "Referrer-Policy",
