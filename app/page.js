@@ -19,7 +19,7 @@ export default function Home() {
           <a href="#about">About</a>
           <a href="#account">Account</a>
         </div>
-        <a className="nav-button" href="/login">Get Started</a>
+        <a className="nav-button" href="#demo">View Demo</a>
       </nav>
 
       <section className="hero">
@@ -32,7 +32,7 @@ export default function Home() {
             and manage your account through one simple interface.
           </p>
           <div className="hero-actions">
-            <a className="primary-button" href="/login">Create Account</a>
+            <a className="primary-button" href="#demo">Explore Demo</a>
             <a className="secondary-button" href="#markets">Explore Assets</a>
           </div>
           <p className="small-note">
@@ -96,11 +96,11 @@ export default function Home() {
         </p>
       </section>
 
-      <section className="account-section" id="account">
-        <div className="eyebrow">ACCOUNT ACCESS</div>
-        <h2>Your account experience starts here.</h2>
-        <p>Sign in to your account or create a new customer account. New customer registrations require administrator approval.</p>
-        <span className="coming-soon">LOGIN &amp; REGISTRATION AVAILABLE</span>
+      <section className="account-section" id="demo">
+        <div className="eyebrow">DEMONSTRATION ACCESS</div>
+        <h2>Explore the platform preview.</h2>
+        <p>This public website is an informational demonstration only. Customer registration, deposits, withdrawals, trading, and investment services are not available. Administrator access is restricted to authorized personnel.</p>
+        <span className="coming-soon">DEMO ONLY · NO CUSTOMER FUNDS ACCEPTED</span>
       </section>
 
       <footer>
