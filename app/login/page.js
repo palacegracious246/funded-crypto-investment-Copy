@@ -8,7 +8,7 @@ import { supabase } from "../../lib/supabase";
 export default function LoginPage() {
   const router = useRouter();
 
-  const [mode, setMode] = useState("signup");
+  const [mode] = useState("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -125,16 +125,6 @@ export default function LoginPage() {
         </p>
 
         <form onSubmit={handleSubmit}>
-          {mode === "signup" && (
-            <input
-              required
-              placeholder="Full name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              style={fieldStyle}
-            />
-          )}
-
           <input
             required
             type="email"
@@ -189,35 +179,12 @@ export default function LoginPage() {
           </p>
         )}
 
-        <p style={{ textAlign: "center", marginTop: "22px" }}>
-          {mode === "signup"
-            ? "Already have an account?"
-            : "New to our platform?"}
-          {" "}
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === "signup" ? "login" : "signup");
-              setMessage("");
-            }}
-            style={{
-              background: "none",
-              border: "none",
-              color: "#e8bd65",
-              cursor: "pointer"
-            }}
-          >
-            {mode === "signup" ? "Login" : "Register"}
-          </button>
-        </p>
-
         <p style={{
           fontSize: "12px",
           color: "#aebdce",
           textAlign: "center"
         }}>
-          New customer accounts require administrator approval.
-          This prototype does not accept real deposits.
+          Public customer registration is disabled. This demonstration does not accept real deposits or provide investment services.
         </p>
       </section>
     </main>
