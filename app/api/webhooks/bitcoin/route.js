@@ -10,22 +10,27 @@ import {
 export const runtime = "nodejs";
 
 const MAX_BODY_SIZE = 256 * 1024;
+const MAX_SIGNATURE_AGE_MS = 5 * 60 * 1000;
 const CONFIRMATION_THRESHOLD = 6;
 
 const BLOCKCYPHER_PUBLIC_KEY =
   "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEflgGqpIAC9k65JicOPBgXZUExen4rWLq05KwYmZHphTU/fmi3Oe/ckyxo2w3Ayo/SCO/rU2NB90jtCJfz9i1ow==";
 
-const publicKey = createPublicKey({
-  key: Buffer.from(BLOCKCYPHER_PUBLIC_KEY, "base64"),
-  format: "der",
-  type: "spki",
-});
-
 function safeEqual(a, b) {
-  const x = Buffer.from(a || "");
-  const y = Buffer.from(b || "");
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
 
-  return x.length === y.length && timingSafeEqual(x, y);
+  return (
+    left.length === right.length &&
+    timingSafeEqual(left, right)
+  );
+}
+
+function getSignatureParameter(header, name) {
+  const match = header.match(
+    new RegExp(`${name}="([^"]*)"`, "i")
+  );
+  return match?.[1] ?? null;
 }
 
 function verifyBlockCypherSignature(request, rawBody) {
@@ -37,77 +42,85 @@ function verifyBlockCypherSignature(request, rawBody) {
     return false;
   }
 
-  const signatureMatch = signatureHeader.match(
-    /signature="([^"]+)"/i
+  const signature = getSignatureParameter(
+    signatureHeader,
+    "signature"
   );
-
-  const algorithmMatch = signatureHeader.match(
-    /algorithm="([^"]+)"/i
+  const algorithm = getSignatureParameter(
+    signatureHeader,
+    "algorithm"
   );
-
-  const headersMatch = signatureHeader.match(
-    /headers="([^"]+)"/i
+  const signedHeaders = getSignatureParameter(
+    signatureHeader,
+    "headers"
   );
 
   if (
-    !signatureMatch ||
-    !algorithmMatch ||
-    !headersMatch ||
-    algorithmMatch[1].toLowerCase() !== "ecdsa-sha256"
+    !signature ||
+    algorithm?.toLowerCase() !== "ecdsa-sha256" ||
+    !signedHeaders
   ) {
     return false;
   }
 
-  const calculatedDigest =
-    "SHA-256=" +
-    createHash("sha256").update(rawBody).digest("base64");
+  const requestDate = Date.parse(dateHeader);
 
-  if (!safeEqual(calculatedDigest, digestHeader)) {
+  if (
+    !Number.isFinite(requestDate) ||
+    Math.abs(Date.now() - requestDate) > MAX_SIGNATURE_AGE_MS
+  ) {
     return false;
   }
 
-  const signedHeaders = headersMatch[1].toLowerCase().split(/\s+/);
-  const requestUrl = new URL(request.url);
+  const expectedDigest =
+    "SHA-256=" +
+    createHash("sha256").update(rawBody).digest("base64");
 
-  const values = {
-    "(request-target)": `post ${requestUrl.pathname}${requestUrl.search}`,
-    digest: digestHeader,
-    date: dateHeader,
-  };
+  if (!safeEqual(digestHeader, expectedDigest)) {
+    return false;
+  }
+
+  const url = new URL(request.url);
+  const requestTarget =
+    `${request.method.toLowerCase()} ${url.pathname}${url.search}`;
 
   const signingLines = [];
 
-  for (const header of signedHeaders) {
-    if (!Object.prototype.hasOwnProperty.call(values, header)) {
-      return false;
+  for (const headerName of signedHeaders
+    .toLowerCase()
+    .split(/\s+/)) {
+    if (headerName === "(request-target)") {
+      signingLines.push(
+        `(request-target): ${requestTarget}`
+      );
+    } else if (headerName === "digest") {
+      signingLines.push(`digest: ${digestHeader}`);
+    } else if (headerName === "date") {
+      signingLines.push(`date: ${dateHeader}`);
+    } else {
+      const value = request.headers.get(headerName);
+      if (value === null) return false;
+      signingLines.push(`${headerName}: ${value}`);
     }
-
-    signingLines.push(`${header}: ${values[header]}`);
   }
 
   const signingString = signingLines.join("\n");
 
-  let signature;
-
   try {
-    signature = Buffer.from(signatureMatch[1], "base64");
-  } catch {
-    return false;
-  }
+    const publicKey = createPublicKey({
+      key: Buffer.from(BLOCKCYPHER_PUBLIC_KEY, "base64"),
+      format: "der",
+      type: "spki",
+    });
 
-  if (!signature || signature.length === 0) {
-    return false;
-  }
-
-  try {
     return verify(
       "sha256",
-      Buffer.from(signingString, "utf8"),
+      Buffer.from(signingString),
       {
         key: publicKey,
         dsaEncoding: "der",
       },
-      signature
+      Buffer.from(signature, "base64")
     );
   } catch {
     return false;
@@ -116,80 +129,101 @@ function verifyBlockCypherSignature(request, rawBody) {
 
 export async function POST(request) {
   try {
-    const secret = process.env.BTC_WEBHOOK_SECRET;
-    const wallet = process.env.BTC_COMPANY_WALLET_ADDRESS;
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const webhookSecret = process.env.BTC_WEBHOOK_SECRET;
+    const companyWallet =
+      process.env.BTC_COMPANY_WALLET_ADDRESS;
 
     if (
-      !secret ||
-      !wallet ||
-      !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-      !process.env.SUPABASE_SERVICE_ROLE_KEY
+      !supabaseUrl ||
+      !serviceRoleKey ||
+      !webhookSecret ||
+      !companyWallet
     ) {
       return Response.json(
-        { error: "Server configuration incomplete" },
+        { error: "Server configuration is incomplete." },
         { status: 500 }
       );
     }
 
-    const suppliedSecret =
-      new URL(request.url).searchParams.get("secret");
+    const url = new URL(request.url);
+    const suppliedSecret = url.searchParams.get("secret");
 
-    if (!safeEqual(suppliedSecret, secret)) {
+    if (
+      !suppliedSecret ||
+      !safeEqual(suppliedSecret, webhookSecret)
+    ) {
       return Response.json(
-        { error: "Unauthorized" },
+        { error: "Unauthorized." },
         { status: 401 }
       );
     }
 
-    const contentLength = Number(
-      request.headers.get("content-length") || 0
-    );
+    const rawText = await request.text();
 
-    if (contentLength > MAX_BODY_SIZE) {
+    if (
+      Buffer.byteLength(rawText, "utf8") > MAX_BODY_SIZE
+    ) {
       return Response.json(
-        { error: "Payload too large" },
+        { error: "Payload too large." },
         { status: 413 }
       );
     }
 
-    const rawBody = await request.text();
-
-    if (Buffer.byteLength(rawBody, "utf8") > MAX_BODY_SIZE) {
-      return Response.json(
-        { error: "Payload too large" },
-        { status: 413 }
-      );
-    }
+    const rawBody = Buffer.from(rawText, "utf8");
 
     if (!verifyBlockCypherSignature(request, rawBody)) {
       return Response.json(
-        { error: "Invalid webhook signature" },
+        { error: "Invalid webhook signature." },
         { status: 401 }
       );
     }
 
-    const tx = JSON.parse(rawBody);
+    let payload;
 
-    if (
-      typeof tx.hash !== "string" ||
-      !/^[a-fA-F0-9]{64}$/.test(tx.hash) ||
-      !Array.isArray(tx.outputs)
-    ) {
+    try {
+      payload = JSON.parse(rawText);
+    } catch {
       return Response.json(
-        { error: "Invalid transaction payload" },
+        { error: "Invalid JSON payload." },
         { status: 400 }
       );
     }
 
-    const confirmations = Number.isInteger(tx.confirmations)
-      ? Math.max(0, tx.confirmations)
-      : 0;
+    const txHash = payload.hash;
 
-    const doubleSpend = tx.double_spend === true;
+    if (
+      typeof txHash !== "string" ||
+      !/^[a-fA-F0-9]{64}$/.test(txHash) ||
+      !Array.isArray(payload.outputs)
+    ) {
+      return Response.json(
+        { error: "Invalid Bitcoin transaction payload." },
+        { status: 400 }
+      );
+    }
+
+    const confirmations = Number(payload.confirmations ?? 0);
+    const blockHeight = Number(payload.block_height ?? 0);
+    const doubleSpend = payload.double_spend === true;
+
+    if (
+      !Number.isSafeInteger(confirmations) ||
+      confirmations < 0 ||
+      !Number.isSafeInteger(blockHeight) ||
+      blockHeight < 0
+    ) {
+      return Response.json(
+        { error: "Invalid transaction confirmation data." },
+        { status: 400 }
+      );
+    }
 
     const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY,
+      supabaseUrl,
+      serviceRoleKey,
       {
         auth: {
           persistSession: false,
@@ -198,54 +232,67 @@ export async function POST(request) {
       }
     );
 
+    const eventType =
+      request.headers.get("x-eventtype") ?? "unknown";
+
+    const eventId =
+      request.headers.get("x-eventid") ?? null;
+
     const observations = [];
 
-    for (let index = 0; index < tx.outputs.length; index++) {
-      const output = tx.outputs[index];
+    for (
+      let outputIndex = 0;
+      outputIndex < payload.outputs.length;
+      outputIndex++
+    ) {
+      const output = payload.outputs[outputIndex];
+
+      if (!Array.isArray(output.addresses)) continue;
+
+      const matchesCompanyWallet =
+        output.addresses.includes(companyWallet);
+
+      const value = Number(output.value);
 
       if (
-        !Array.isArray(output.addresses) ||
-        !output.addresses.includes(wallet)
+        !matchesCompanyWallet ||
+        !Number.isSafeInteger(value) ||
+        value <= 0
       ) {
         continue;
       }
 
-      if (
-        !Number.isSafeInteger(output.value) ||
-        output.value <= 0
+      let processingStatus = "observed";
+
+      if (doubleSpend) {
+        processingStatus = "double_spend_review";
+      } else if (
+        confirmations >= CONFIRMATION_THRESHOLD
       ) {
-        continue;
+        processingStatus = "confirmed_uncredited";
       }
 
       observations.push({
-        tx_hash: tx.hash.toLowerCase(),
-        output_index: index,
-        destination_address: wallet,
-        value_satoshis: output.value,
+        tx_hash: txHash.toLowerCase(),
+        output_index: outputIndex,
+        destination_address: companyWallet,
+        value_satoshis: value,
         confirmations,
-        block_height:
-          Number.isInteger(tx.block_height) &&
-          tx.block_height >= 0
-            ? tx.block_height
-            : null,
-        event_type:
-          request.headers.get("x-eventtype") || "unknown",
+        block_height: blockHeight,
+        event_type: eventType,
         double_spend_detected: doubleSpend,
-        processing_status: doubleSpend
-          ? "double_spend_review"
-          : confirmations >= CONFIRMATION_THRESHOLD
-            ? "confirmed_uncredited"
-            : "observed",
-        provider_event_id:
-          request.headers.get("x-eventid") || null,
-        provider_payload: tx,
+        processing_status: processingStatus,
+        provider_event_id: eventId,
+        provider_payload: payload,
       });
     }
 
     if (observations.length === 0) {
       return Response.json({
         success: true,
+        message: "No matching company-wallet outputs.",
         recorded: 0,
+        credited: false,
       });
     }
 
@@ -256,21 +303,32 @@ export async function POST(request) {
       });
 
     if (error) {
-      console.error("Bitcoin observation database error");
+      console.error(
+        "Bitcoin observation database error:",
+        error.message
+      );
+
       return Response.json(
-        { error: "Database write failed" },
+        { error: "Could not record Bitcoin observations." },
         { status: 500 }
       );
     }
 
     return Response.json({
       success: true,
+      message: "Bitcoin transaction observed successfully.",
+      transaction: txHash,
       recorded: observations.length,
+      confirmations,
+      credited: false,
+      funds_moved: false,
     });
-  } catch {
+  } catch (error) {
+    console.error("Bitcoin webhook error:", error);
+
     return Response.json(
-      { error: "Webhook processing failed" },
-      { status: 400 }
+      { error: "Internal server error." },
+      { status: 500 }
     );
   }
 }
